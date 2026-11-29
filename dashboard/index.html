@@ -6,6 +6,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#FF4000">
     <link rel="apple-touch-icon" href="iconos/icon-fondo-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="iconos/icon-fondo-192.png">
     <title>Plaza Software</title>
     <!-- Tipografía estilo iOS: en iPhone/Mac usa San Francisco (la del sistema); en Windows/Android, Inter (la más parecida) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -708,7 +709,7 @@
         .btn-modificar { background: none; border: 1px solid var(--border); color: var(--text-main); font-size: .78rem; font-weight: 600;
                          padding: .25rem .55rem; border-radius: 6px; cursor: pointer; }
         .btn-modificar:hover { border-color: var(--text-muted); }
-        .efe-modal { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .efe-modal { position: fixed; inset: 0; z-index: 1002; background: rgba(15, 23, 42, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
         .efe-modal-caja { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem 1.4rem;
                           width: 100%; max-width: 440px; display: grid; gap: .7rem; box-shadow: 0 12px 32px var(--shadow); }
         .efe-modal-caja h3 { margin: 0; }
@@ -21519,7 +21520,7 @@ function revisarPagos(forzar) {
     }
     // Lo que respondió Google: existencia y costo de los productos tocados
     function almAplicarCambios(cambios) {
-        (cambios || []).forEach(c => { const p = almProducto(c.codigo); if (p) { if (c.existencia != null) p.existencia = c.existencia; if (c.costo != null) p.costo = c.costo; } });
+        (cambios || []).forEach(c => { const p = almProducto(c.codigo); if (p) { if (c.existencia != null) p.existencia = c.existencia; if (c.costo != null) p.costo = c.costo; if (c.precio != null) p.precio = c.precio; } });
     }
     // Antes de que responda Google: la existencia de la pantalla ya refleja la nota u operación (quien no ve el inventario no la tiene)
     function almMoverLocal(items, signo, actualizarCosto) {
@@ -23131,6 +23132,7 @@ Reglas:
             // Google ya la había guardado con este mismo intento (no respondió a tiempo la primera vez): no se repitió
             if (r.yaRegistrado) r = { compra: '', yaRegistrado: true, notas: [], ordenes: [], queda: {} };
             almAplicarCambios(r.cambios);
+            (pedido.lineas || []).forEach(l => { const p = almProducto(l.codigo); if (!p) return; if (l.costo > 0) p.costo = l.costo; const pr = l.detal > 0 ? l.detal : l.mayor; if (pr > 0) p.precio = pr; });
             if (r.proximoIngreso) almDatos.proximoIngreso = r.proximoIngreso;
             // Cada nota va al grupo "Control de depósito": este equipo manda su imagen enseguida (o Google la envía; si Telegram falla, la reintenta solo)
             (r.notas || []).forEach(n => {
@@ -23740,6 +23742,8 @@ Reglas:
         if (!k) { err.textContent = 'Elija el producto de la lista'; return; }
         if (!(k.detal > 0) && !(k.mayor > 0)) { err.textContent = 'Escriba el precio al detal o al mayor'; return; }
         const avisar = document.getElementById('cmpNAvisar').checked, motivo = document.getElementById('cmpNMotivo').value.trim(), nombre = k.prod ? k.prod.descripcion : k.codigo;
+        const prodAlm = k.prod || almProducto(k.codigo);
+        if (prodAlm) { if (k.costo >= 0) prodAlm.costo = k.costo; const pr = k.detal > 0 ? k.detal : k.mayor; if (pr > 0) prodAlm.precio = pr; }
         // La ventana se cierra al instante; Google lo guarda en segundo plano (si falla, avisa con el precio para volver a cargarlo)
         almCerrar();
         almEnSegundoPlano(async () => {
@@ -23789,6 +23793,8 @@ Reglas:
         if (!(k.costo >= 0)) { err.textContent = 'Costo no válido.'; return; }
         const o = (cmpOrd.ordenes || []).find(x => x.id === k.id), antes = o ? Object.assign({}, o) : null;
         if (o) Object.assign(o, { detal: k.detal, mayor: k.mayor, gran: k.gran || 0, merma: k.merma, costo: k.costo, estado: o.estado === 'Por definir precio' ? 'Por actualizar' : o.estado });
+        const prodAlm = o && o.codigo ? almProducto(o.codigo) : null;
+        if (prodAlm) { if (k.costo >= 0) prodAlm.costo = k.costo; const pr = k.detal > 0 ? k.detal : k.mayor; if (pr > 0) prodAlm.precio = pr; }
         almCerrar(); almPintar();
         almEnSegundoPlano(async () => {
             try {
@@ -25665,9 +25671,9 @@ Reglas:
         const p = almProducto(almSeg.codigo) || {}, d = almSeg.datos, f = almSeg, docs = d.docs || {};
         const enPeriodo = x => (!f.desde || x.slice(0, 10) >= f.desde) && (!f.hasta || x.slice(0, 10) <= f.hasta);
         // Un solo listado: movimientos de existencia y órdenes de precio, por fecha (con cliente: solo lo de ese cliente)
-        const eventos = (d.movimientos || []).map(m => ({ fecha: m.fecha, tipo: m.cantidad < 0 ? 'sale' : 'entra', m }))
-            .concat(f.cliente ? [] : (d.precios || []).map(o => ({ fecha: o.fecha, tipo: 'precio', o })))
-            .filter(e => (!f.tipo || e.tipo === f.tipo) && enPeriodo(e.fecha) && (!f.cliente || almSegCliente(e.m, docs) === f.cliente))
+        const eventos = (d.movimientos || []).map(m => ({ fecha: m.fecha, tipo: m.cantidad < 0 ? 'sale' : 'entra', grupo: almSegQue(m, docs).grupo, m }))
+            .concat(f.cliente ? [] : (d.precios || []).map(o => ({ fecha: o.fecha, tipo: 'precio', grupo: '', o })))
+            .filter(e => (!f.tipo || (f.tipo === 'ajustes' ? e.grupo === 'Ajustes' : e.tipo === f.tipo)) && enPeriodo(e.fecha) && (!f.cliente || almSegCliente(e.m, docs) === f.cliente))
             .sort((a, b) => f.orden === 'nuevo' ? b.fecha.localeCompare(a.fecha) : a.fecha.localeCompare(b.fecha));
         const movs = d.movimientos || [], u = almUnidad(p.tipo);
         // En cuántas partes se fue: tiendas, clientes (crédito o contado), ajustes...
@@ -25719,7 +25725,7 @@ Reglas:
             ${Object.keys(grupos).length ? `<div class="req-sub" style="margin:4px 0 10px">${Object.entries(grupos).map(([g, v]) => `${esc(g)}: <b class="${v < 0 ? 'alm-falta' : 'alm-sobra'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${almCant(Math.abs(v), p.tipo)}</b>`).join(' &nbsp;·&nbsp; ')}</div>` : ''}
             ${f.cliente ? `<div class="req-sub" style="margin:4px 0 10px">A ${esc(f.cliente)}${f.desde || f.hasta ? ' en esas fechas' : ''}: <b class="alm-falta">${almCant(alCliente, p.tipo)} ${esc(u)}</b> en ${eventos.length} movimiento(s)</div>` : ''}
             <div class="filters alm-filtros">
-                <div><label for="almSgT">Ver</label><select id="almSgT" onchange="almSeg.tipo=this.value;almSegPintar()">${[['', 'Todo'], ['entra', 'Solo entradas'], ['sale', 'Solo salidas'], ['precio', 'Solo cambios de precio']].map(([v, x]) => `<option value="${v}"${v === f.tipo ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+                <div><label for="almSgT">Ver</label><select id="almSgT" onchange="almSeg.tipo=this.value;almSegPintar()">${[['', 'Todo'], ['entra', 'Solo entradas'], ['sale', 'Solo salidas'], ['ajustes', 'Solo ajustes'], ['precio', 'Solo cambios de precio']].map(([v, x]) => `<option value="${v}"${v === f.tipo ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
                 ${f.enPestana ? '' : `<div><label for="almSgD">Desde</label><input type="date" id="almSgD" value="${esc(f.desde)}" onchange="almSeg.desde=this.value;almSegPintar()"></div>
                 <div><label for="almSgH">Hasta</label><input type="date" id="almSgH" value="${esc(f.hasta)}" onchange="almSeg.hasta=this.value;almSegPintar()"></div>`}
                 <div><label for="almSgO">Orden</label><select id="almSgO" onchange="almSeg.orden=this.value;almSegPintar()"><option value="nuevo"${f.orden === 'nuevo' ? ' selected' : ''}>Lo más reciente primero</option><option value="viejo"${f.orden === 'viejo' ? ' selected' : ''}>Lo más viejo primero</option></select></div></div>
