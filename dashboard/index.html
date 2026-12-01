@@ -694,6 +694,15 @@
         /* Estado de cada monto con una bolita de color (leyenda arriba): verde recibido · amarillo por llegar · azul a caja chica · rojo egreso */
         .efe-punto { display: inline-block; width: .62rem; height: .62rem; border-radius: 50%; margin-left: .45rem; vertical-align: middle; flex: none; }   /* a la derecha de la cifra: los montos quedan alineados */
         .efe-cifra { white-space: nowrap; } .cmp-marca-q.efe-firma { display: flex; width: max-content; margin: .15rem 0 0 auto; align-items: flex-end; } .cmp-marca-q.efe-firma small { text-align: right; } .efe-usd { display: block; font-size: .72rem; color: var(--text-muted); white-space: nowrap; margin-top: .05rem; } .efe-usd.con-punto { padding-right: 1.07rem; }
+        /* (30/11) Marcar recibido: la fila se pinta de verde, espera un momento y se va suave (antes desaparecía de golpe) */
+        #efePorLlegar tr { transition: background-color .25s, opacity .35s, transform .35s; }
+        #efePorLlegar tr.efe-llego { pointer-events: none; }
+        #efePorLlegar tr.efe-llego td { background: color-mix(in srgb, var(--ok) 22%, transparent) !important; }
+        #efePorLlegar tr.efe-llego td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+        #efePorLlegar tr.efe-saliendo { opacity: 0; transform: translateX(18px); }
+        .efe-llego-tag { display: inline-block; margin-left: .4rem; padding: .05rem .45rem; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #fff; background: var(--ok); animation: efeAparece .25s ease-out; }
+        @keyframes efeAparece { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+        button.efe-punto { border: 0; padding: 0; cursor: pointer; } button.efe-punto:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 35%, transparent); }
         .efe-punto.ok { background: var(--ok); } .efe-punto.pend { background: var(--amar); } .efe-punto.caja { background: #3b82f6; } .efe-punto.egr { background: var(--bad); }
         .efe-leyenda span { display: inline-flex; align-items: center; font-size: .8rem; color: var(--text-muted); } .efe-leyenda .efe-punto { margin-right: .3rem; }
         .btn-eliminar { background: none; border: 1px solid transparent; color: var(--danger, #dc2626); font-size: .78rem; font-weight: 600;
@@ -1681,6 +1690,9 @@
             .alm-filtros { grid-template-columns: 1fr; }
         }
         .req-dlg-fondo { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
+        /* (30/11) Con una ventana abierta, el aviso sale flotando ENCIMA de ella (antes quedaba detrás y parecía que no pasaba nada) */
+        body:has(.req-dlg-fondo:not(.hidden)) .banner:not(.hidden) { position: fixed; top: .75rem; left: 50%; transform: translateX(-50%); z-index: 1100;
+            width: max-content; max-width: min(92vw, 720px); margin: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
         .req-dlg { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem 1.5rem; width: min(420px, 100%); box-shadow: 0 10px 30px var(--shadow); }
         /* Las ventanas largas (trabajador, perfil, horarios) se desplazan por dentro: nunca quedan cortadas */
         .req-dlg { max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
@@ -2509,12 +2521,18 @@
                     if (x.conClave && (!cfg.clave() || x.usuario !== cfg.usuario())) continue;   // espera a que esa persona entre
                     let r;
                     try {
-                        const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                                           body: JSON.stringify(Object.assign({}, x.cuerpo, x.conClave ? { clave: cfg.clave() } : {})) });
-                        r = JSON.parse(await resp.text());
+                        if (cfg.enviarCon) {
+                            // (30/11) Empresa cliente: por el mismo camino que todo lo demás (su servidor, con su sesión); nunca a Google
+                            try { r = await cfg.enviarCon(Object.assign({}, x.cuerpo)); }
+                            catch (e2) { if (e2.sinRespuesta) throw e2; r = { ok: false, error: e2.message }; }
+                        } else {
+                            const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                                               body: JSON.stringify(Object.assign({}, x.cuerpo, x.conClave ? { clave: cfg.clave() } : {})) });
+                            r = JSON.parse(await resp.text());
+                        }
                     } catch (e) {
                         if (await sinInternet()) break;   // sigue sin internet: se intenta más tarde, en el mismo orden
-                        x.intentos++; if (x.intentos >= 5) { x.estado = 'error'; x.error = 'Google no respondió después de varios intentos.'; }
+                        x.intentos++; if (x.intentos >= 5) { x.estado = 'error'; x.error = 'El servidor no respondió después de varios intentos.'; }
                         await poner(x); break;
                     }
                     if (r && (r.ok === true || r.resultado === 'exito')) {
@@ -2805,7 +2823,7 @@
             <div class="grafico-sub">Personas con la sesión abierta en el panel y el módulo en el que están. Se actualiza solo cada 30 segundos.</div>
             <div id="menuEnLinea"></div>
         </div>
-        <p class="menu-sub" style="margin-top:1.25rem;font-size:.85rem"><a href="#" onclick="verTiempos(); return false;">Ver tiempos de respuesta</a><span id="huellaMenu"></span><span id="panelVersionPie" style="opacity:.65;margin-left:.5rem">· JD Solution v1.116 (22/11)</span></p>
+        <p class="menu-sub" style="margin-top:1.25rem;font-size:.85rem"><a href="#" id="enlaceTiempos" onclick="verTiempos(); return false;">Ver tiempos de respuesta</a><span id="huellaMenu"></span><span id="panelVersionPie" style="opacity:.65;margin-left:.5rem">· Vertical Tech v1.116 (22/11)</span></p>
     </section>
 
     <!-- ============ VALIDAR PAGOS (Fase 1: carga de movimientos bancarios) ============ -->
@@ -3502,7 +3520,7 @@
                 <h3>Venta por tienda y día</h3>
                 <div class="leyenda" id="vLeyenda"></div>
             </div>
-            <div class="grafico-sub">Orden fijo de las barras en cada día: Santa Rosa, Ricardo Urriera, Isabelica, Parcelas.</div>
+            <div class="grafico-sub" id="ventasOrdenTiendas">Orden fijo de las barras en cada día: Santa Rosa, Ricardo Urriera, Isabelica, Parcelas.</div>
             <div class="grafico-wrap" id="vGraficoTiendas"></div>
         </div>
 
@@ -4318,7 +4336,9 @@
     }
     // Lo que no se guarda para después (necesita respuesta en el momento o es de administración de claves)
     const NO_COLA = /^(login|ping|cambios|enlinea|nom_autorizar|adm_|alm_|cmp_|bsr_|bsc_|huella_|cf_|aviso_tienda)/;   // un aviso de Telegram que llega horas después confunde: sin internet no se envía   // el almacén necesita internet: la nota lleva número y existencia del momento
-    COLA.configurar({ url: WEB_APP_URL, clave: () => clave, usuario: () => nombreUsuario,
+    // (30/11) Empresa cliente (?empresa= distinto de plaza-valencia; CF_SOLO se define más abajo): la cola usa su servidor
+    const COLA_CLIENTE = (() => { try { const p = (new URLSearchParams(location.search).get('empresa') || '').trim().toLowerCase(); return /^[a-z0-9][a-z0-9-]{1,40}$/.test(p) && p !== 'plaza-valencia'; } catch (e) { return false; } })();
+    COLA.configurar({ url: COLA_CLIENTE ? 'servidor-empresa' : WEB_APP_URL, enviarCon: COLA_CLIENTE ? (c => llamarApiReal(c, performance.now())) : null, clave: () => clave, usuario: () => nombreUsuario,
         alTerminar: hechos => mostrarBanner(`Se enviaron ${hechos.length} registro(s) que estaban pendientes sin conexión.` + (hechos.some(x => x.tipo === 'panel') ? ' Pulse Actualizar para verlos.' : ''), 'ok') });
     // Identificador de este equipo (al azar, queda en el navegador): el servidor cuenta los intentos con clave incorrecta por equipo
     const EQUIPO_ID = (() => { try { let x = localStorage.getItem('panel_eq'); if (!x) { x = nuevoIdem().replace(/-/g, '').slice(0, 24); localStorage.setItem('panel_eq', x); } return x; } catch (e) { return ''; } })();
@@ -4330,6 +4350,8 @@
             try {
                 const accReal = /^(cf_foto|cxp_foto)$/.test(payload.action) ? 'media_subir' : payload.action;
                 const body = Object.assign({ empresa: CF_EMPRESA, eq: EQUIPO_ID, disp: payload.disp || DISPOSITIVO }, payload, { action: accReal });
+                // (30/11) Almacén por tienda: lo del almacén y compras lleva el almacén de trabajo
+                if (/^(alm_|cmp_)/.test(accReal) && !('almacen' in payload) && typeof almSedeEfectiva === 'function') body.almacen = almSedeEfectiva();
                 if (payload.action === 'login') body.clave = clave;
                 else if (!/^(marca_equipo_registrar|marca_estado|marca_registrar)$/.test(payload.action)) body.token = await cfToken();
                 resp = await fetch(CF_URL + '/api', {
@@ -4343,7 +4365,7 @@
             }
             const data = await resp.json().catch(() => ({ ok: false, error: 'Respuesta inválida del servidor' }));
             if (data && (data.suspendida || /Cuenta suspendida/i.test(data.error || ''))) {
-                const msg = data.error || 'Cuenta suspendida. Contacte al soporte de JD Solution.';
+                const msg = data.error || 'Cuenta suspendida. Contacte al soporte de Vertical Tech.';
                 if (payload.action !== 'login' && typeof cerrarSesion === 'function') cerrarSesion(msg);
                 throw new Error(msg);
             }
@@ -4378,7 +4400,7 @@
                 });
                 const dc = await rc.json().catch(() => null);
                 if (dc && (dc.suspendida || /Cuenta suspendida/i.test(dc.error || ''))) {
-                    throw new Error(dc.error || 'Cuenta suspendida. Contacte al soporte de JD Solution.');
+                    throw new Error(dc.error || 'Cuenta suspendida. Contacte al soporte de Vertical Tech.');
                 }
                 if (dc && dc.ok && dc.usuario) {
                     Object.assign(cfSes, { token: dc.token || '', vence: dc.vence || (Date.now() + 3600000), clave, modulos: (dc.empresa || {}).modulos || {}, modHora: Date.now(), mala: '' });
@@ -4915,7 +4937,9 @@
             return { fila: filaNro, ficha: String(r[0]), tienda: nombreTienda(r[2]), fecha: normalizarFecha(r[3]), tasa: num(r[6]), cajero: String(r[7]).trim(), turno: String(r[8]).trim(),
                 bs: { sistema: num(r[9]), recibido: num(r[11]), gasto: num(r[12]), dejo: num(r[13]), fisico: num(r[14]) },
                 tdd: { sistema: num(r[17]), fisico: num(r[19]) }, pm: { sistema: num(r[21]), fisico: num(r[23]) }, credito: { sistema: num(r[25]), fisico: num(r[27]) },
-                divisas: { sistema: num(r[29]), recibido: num(r[30]), dejo: num(r[31]), gasto: num(r[32]), fisico: num(r[33]) }, biopago: { sistema: num(r[36]), fisico: num(r[38]) } };
+                divisas: { sistema: num(r[29]), recibido: num(r[30]), dejo: num(r[31]), gasto: num(r[32]), fisico: num(r[33]) }, biopago: { sistema: num(r[36]), fisico: num(r[38]) },
+                // (30/11) Empresas cliente: AQ = N° de caja del local (0 = no tiene), AR = "Dejé para" [{ caja, bs, usd }]
+                caja: parseInt(r[42], 10) || 0, dejePara: (() => { try { const l = JSON.parse(r[43] || 'null'); return Array.isArray(l) ? l : null; } catch (e) { return null; } })() };
         }
         const claveComentario = f => [String(f.ficha).trim(), f.fecha, f.tienda, normTxt(f.turno)].join('|');
         function leerComentarios(H) {
@@ -4951,7 +4975,7 @@
                 finTrozo = iniTrozo - 1;
             }
             if (ini < 0) return info;
-            sh.getRange(ini, 1, fin - ini + 1, NUM_COLS).getValues().forEach((r, j) => {
+            sh.getRange(ini, 1, fin - ini + 1, 44).getValues().forEach((r, j) => {   // (30/11) hasta AR: caja N° y "Dejé para"
                 const f = mapearFila(r, ini + j);
                 if (!f.tienda && !f.cajero) return;
                 if (!f.fecha) { info.sinFecha++; return; }
@@ -6180,6 +6204,34 @@
         return 'plaza-valencia';
     })();
     const CF_SOLO = CF_EMPRESA !== 'plaza-valencia';
+    // (29/11) Servidor según dónde se abre el panel: en verticaltech.app el servidor nuevo de Vertical Tech; en la dirección
+    // de siempre (GitHub) el de la cuenta vieja, hasta la noche de la mudanza de Plaza Valencia.
+    const CF_SERVIDOR = /(^|\.)verticaltech\.app$/i.test(location.hostname) ? 'https://api.verticaltech.app' : 'https://plaza-software.jdsistemas.workers.dev';
+    // (30/11) MODO DESARROLLADOR: en empresas cliente, "Tiempos de respuesta" y "Cuentas de Pago Móvil por correo" son solo para
+    // Vertical Tech. Se activa abriendo el panel con &dev=1 y escribiendo la clave maestra (la de la consola); dura esta pestaña.
+    function modoDev() { if (!CF_SOLO) return true; try { return sessionStorage.getItem('vt_dev_' + CF_EMPRESA) === '1'; } catch (e) { return false; } }
+    function modoDevAplicar() {
+        const a = document.getElementById('enlaceTiempos'); if (a) a.classList.toggle('hidden', !modoDev());
+        if (typeof navPintarTodo === 'function') navPintarTodo();
+    }
+    async function modoDevPedir() {
+        const u = new URL(location.href);
+        if (!CF_SOLO || u.searchParams.get('dev') !== '1') return;
+        u.searchParams.delete('dev'); history.replaceState(null, '', u.toString());
+        if (modoDev()) return;
+        const k = prompt('Modo desarrollador · Vertical Tech\nEscriba la clave maestra (la de la consola de clientes):');
+        if (!k) return;
+        try {
+            const r = await fetch(CF_SERVIDOR + '/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'empresas_listar', dueno: k.trim() }) });
+            const j = await r.json();
+            if (!j.ok) throw new Error(j.error || 'Clave incorrecta');
+            sessionStorage.setItem('vt_dev_' + CF_EMPRESA, '1');
+            modoDevAplicar();
+            alert('Modo desarrollador activado en esta pestaña.');
+        } catch (e) { alert('No se activó el modo desarrollador: ' + e.message); }
+    }
+    // (30/11) Nombre de la empresa para textos que ve el usuario: en una empresa cliente, la suya (nunca "Plaza Valencia")
+    function nombreEmpresaUI() { return CF_SOLO ? ((typeof TITULOS !== 'undefined' && TITULOS.menu && TITULOS.menu !== 'Plaza Software') ? TITULOS.menu : CF_EMPRESA) : 'Plaza Valencia'; }
     const SESION_LLAVE = CF_SOLO ? 'panel_sesion_' + CF_EMPRESA : 'panel_sesion';
     const ACTIVIDAD_LLAVE = CF_SOLO ? 'panel_actividad_' + CF_EMPRESA : 'panel_actividad';
     let cfSes = { token: '', vence: 0, clave: '', modulos: null, modHora: 0, roto: 0, pidiendo: null };
@@ -6187,7 +6239,7 @@
         const r = await fetch(CF_URL + '/api', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({ empresa: CF_EMPRESA }, b)) });
         const j = await r.json().catch(() => ({ ok: false, error: 'Respuesta inválida' }));
         if (j && (j.suspendida || /Cuenta suspendida/i.test(j.error || ''))) {
-            if (b.action !== 'login' && typeof cerrarSesion === 'function') cerrarSesion(j.error || 'Cuenta suspendida. Contacte al soporte de JD Solution.');
+            if (b.action !== 'login' && typeof cerrarSesion === 'function') cerrarSesion(j.error || 'Cuenta suspendida. Contacte al soporte de Vertical Tech.');
         }
         return j;
     }
@@ -7185,6 +7237,7 @@
     const pmModal = { estado: null, bcr: null, edit: null, formAbierto: false, llaves: {}, scriptId: '', tgChats: null, msg: '', filtro: '' };
     const bcrAbrir = pmAbrir;
     async function pmAbrir(btn, bcrExtra) {
+        if (!modoDev()) return;   // (30/11) configuración técnica: solo el desarrollador en empresas cliente
         const texto = btn ? btn.textContent : ''; if (btn) btnCargando(btn, 'Consultando...');
         let error = '';
         try {
@@ -7387,7 +7440,7 @@
         }, 200);
     }
     function pmWebhookUrl(llave) {
-        const base = (typeof CF_URL === 'string' && CF_URL ? CF_URL : 'https://plaza-software.jdsistemas.workers.dev').replace(/\/+$/, '');
+        const base = (typeof CF_URL === 'string' && CF_URL ? CF_URL : CF_SERVIDOR).replace(/\/+$/, '');
         const emp = encodeURIComponent((typeof CF_EMPRESA === 'string' && CF_EMPRESA) || 'plaza-valencia');
         return llave ? `${base}/pm-webhook/${emp}/${encodeURIComponent(llave)}` : '';
     }
@@ -7468,7 +7521,7 @@
         pmModalPintar();
     }
     function pmGenerarScript(c, llave) {
-        const srv = (typeof CF_URL === 'string' && CF_URL ? CF_URL : 'https://plaza-software.jdsistemas.workers.dev') + '/api';
+        const srv = (typeof CF_URL === 'string' && CF_URL ? CF_URL : CF_SERVIDOR) + '/api';
         const emp = (typeof CF_EMPRESA === 'string' && CF_EMPRESA) || 'plaza-valencia';
         const bancos = c.banco === 'Todos' ? ['R4', 'Bancrecer'] : [c.banco || 'R4'];
         const extras = Array.isArray(c.remitentes) ? c.remitentes : [];
@@ -7704,7 +7757,7 @@ function revisarPagos(forzar) {
         if (fondo.classList.contains('hidden') || !fondo.parentElement) document.body.appendChild(fondo);
         fondo.onclick = ev => { if (ev.target === fondo) fondo.classList.add('hidden'); };
         const est = pmModal.estado || {}, ctas = est.cuentas || [], bcr = pmModal.bcr;
-        const titsSug = [...new Set(['Wander Daniel Paredes', 'Raimary Quintero', 'Junior Lanz', 'Lisbeth Perez', 'Plaza Valencia'].concat(est.titularesFicha || []))];
+        const titsSug = [...new Set((CF_SOLO ? [] : ['Wander Daniel Paredes', 'Raimary Quintero', 'Junior Lanz', 'Lisbeth Perez', 'Plaza Valencia']).concat(est.titularesFicha || []))];
         const tgBot = est.telegram && est.telegram.bot ? est.telegram.bot : '';
         const txtModo = { ninguno: 'Sin avisos (solo ficha/panel)', alertas: 'Solo alertas', todo: 'Cada pago + alertas' };
 
@@ -7791,7 +7844,7 @@ function revisarPagos(forzar) {
                             </div>` : ''}
                             <ol class="nota" style="margin:.35rem 0 .1rem;padding-left:1.25rem;line-height:1.45">
                                 <li>En el Gmail de <b>${esc(c.correo || c.titular)}</b> ve a <b>Configuración (tuerca) › Ver todos los ajustes › Reenvío y correo POP/IMAP › Añadir una dirección de reenvío</b> y pega <code>${esc(dir)}</code>.</li>
-                                <li>En 2–5 segundos te aparecerá aquí arriba (y en Telegram) el código o enlace de confirmación de Gmail para aprobarlo. Luego deja marcada arriba la opción <b>Inhabilitar el reenvío</b> general (para no reenviar correos personales) y guarda cambios.</li>
+                                <li>En 2–5 segundos te aparecerá aquí arriba el código o enlace de confirmación de Gmail para aprobarlo. Luego deja marcada arriba la opción <b>Inhabilitar el reenvío</b> general (para no reenviar correos personales) y guarda cambios.</li>
                                 <li>Ve a <b>Filtros y direcciones bloqueadas › Crear un filtro</b>: en <b>De</b> pon <code>${esc(filtroDe)}</code> <button type="button" class="btn-ghost btn-mini" onclick="pmCopiarTexto('${esc(filtroDe)}', this)">Copiar</button> › <b>Crear filtro</b> › marca <b>Reenviarlo a</b> <code>${esc(dir)}</code> › <b>Crear filtro</b>.</li>
                             </ol>`
                         : `<div class="nota" style="margin:0">Primero guarda arriba tu <b>correo de CloudMailin</b> (gratis sin dominio) o tu dominio en Cloudflare para mostrar aquí la dirección de reenvío.</div>`}
@@ -8455,9 +8508,9 @@ function revisarPagos(forzar) {
         } catch (e) { out.innerHTML = `<div class="banner error" style="display:block">${esc(e.message)}</div>`; }
         finally { if (document.getElementById('fbEstado')) setTimeout(fbEstadoCargar, 0); btn.disabled = false; btn.textContent = activar ? 'Activar Efectivo en Firebase' : 'Desactivar'; }
     }
-    // (14/11) Servidor nuevo en Cloudflare (JD Sistemas), etapa 1: pasar las claves de hoy y probar la entrada desde este equipo.
+    // (14/11) Servidor nuevo en Cloudflare (Vertical Tech), etapa 1: pasar las claves de hoy y probar la entrada desde este equipo.
     // El sistema de todos los días sigue en Google hasta que cada módulo se pase.
-    const CF_URL = 'https://plaza-software.jdsistemas.workers.dev';
+    const CF_URL = CF_SERVIDOR;
     function cfAbrir() {
         const out = document.getElementById('fbPruebaRes'); if (!out) return;
         out.innerHTML = `<div class="card" style="margin-top:.5rem">
@@ -8554,6 +8607,7 @@ function revisarPagos(forzar) {
     }
     // Pantalla "Tiempos de respuesta" (enlace al pie del menú)
     function verTiempos() {
+        if (!modoDev()) return;   // (30/11) solo el desarrollador en empresas cliente
         let fondo = document.getElementById('dlgTiempos');
         if (!fondo) {
             fondo = document.createElement('div'); fondo.id = 'dlgTiempos'; fondo.className = 'req-dlg-fondo';
@@ -8866,8 +8920,8 @@ function revisarPagos(forzar) {
         try {
             const sal = crypto.getRandomValues(new Uint8Array(32));
             const cred = await navigator.credentials.create({ publicKey: {
-                challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Plaza Software' },
-                user: { id: crypto.getRandomValues(new Uint8Array(16)), name: nombreUsuario, displayName: nombreUsuario + ' · Plaza Software' },
+                challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: CF_SOLO ? nombreEmpresaUI() : 'Plaza Software' },
+                user: { id: crypto.getRandomValues(new Uint8Array(16)), name: nombreUsuario, displayName: nombreUsuario + ' · ' + (CF_SOLO ? nombreEmpresaUI() : 'Plaza Software') },
                 pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
                 authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
                 attestation: 'none', timeout: 60000, extensions: { prf: { eval: { first: sal } } } } });
@@ -8926,7 +8980,8 @@ function revisarPagos(forzar) {
         try { localStorage.removeItem(HUELLA_LLAVE); } catch (e) {}
         // En Google también (si la sesión está abierta, con ella; si no, con la llave guardada sin cifrar). Si no se puede, ya no sirve: su llave se borró de aquí.
         const con = clave || h.llave;
-        if (con && h.id && WEB_APP_URL) fetch(WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        if (CF_SOLO) { if (h.id && clave) llamarApi({ action: 'huella_quitar', id: h.id, idem: nuevoIdem() }).catch(() => {}); }   // (30/11) cliente: su servidor
+        else if (con && h.id && WEB_APP_URL) fetch(WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({ action: 'huella_quitar', id: h.id, idem: nuevoIdem(), clave: con, eq: EQUIPO_ID, disp: DISPOSITIVO }) }).catch(() => {});
         huellaPintarLogin(); huellaMenuPintar();
         mostrarBanner('Se quitó la huella de este equipo.', 'ok');
@@ -9326,7 +9381,8 @@ function revisarPagos(forzar) {
         bigsoft: [['Cajas', ['cierrecaja', 'listasficha']], ['Tiendas', ['precios', 'notasbs', 'tasasbs', 'reportes', 'habladores']]],
         rrhh: [['Personal', ['talento', 'horarios']], ['Asistencia', ['asistencia', 'asisgestion']], ['Pagos', ['nomina', 'pagonomina']]]
     };
-    const LOGO_JD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0f172a"/><rect x="3" y="3" width="58" height="58" rx="11" fill="none" stroke="#38bdf8" stroke-width="2.5"/><text x="32" y="42" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="800" font-size="28" letter-spacing="-1" fill="#f8fafc">JD</text></svg>';
+    // (29/11) Logo de Vertical Tech (marca/vertical-tech-icono.svg) para las empresas cliente
+    const LOGO_JD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#131a2e"/><g transform="translate(-17.45 -23.8) scale(0.1)"><polygon points="297,552 370,552 465,738 432,800" fill="#2563eb"/><polygon points="432,592 545,382 583,382 583,440 468,655" fill="#2563eb"/><polygon points="620,447 692,447 503,800 432,800" fill="#64748b"/><rect x="584" y="316" width="64" height="64" rx="7" fill="#64748b"/></g></svg>';
     const LOGO_SVG = CF_SOLO ? LOGO_JD_SVG : '<svg viewBox="400 380 1130 1175" aria-hidden="true"><path fill="#FF4000" d="M423 398 H950 C1230 398 1400 560 1450 788 L1115 952 C1110 790 1075 655 870 655 H773 V1193 L423 1365 Z"/><path fill="#44AC00" d="M423 1365 L1508 834 V865 L658 1533 H423 Z"/><path fill="#F7931E" d="M820 1533 L1465 1026 C1460 1140 1448 1225 1420 1295 C1360 1440 1250 1490 1160 1505 C1090 1522 1020 1533 950 1533 Z"/></svg>';
     const navSvg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
     const NAV_ICO = {
@@ -9464,7 +9520,7 @@ function revisarPagos(forzar) {
         if (!navAbiertas) { navAbiertas = {}; areas.forEach(id => { navAbiertas[id] = false; }); }
         const sub = id => navGruposDe(id).filter(g => g[1].length).map(([t, ms]) =>
             `${t ? `<div class="mt-grupo">${esc(t)}</div>` : ''}${ms.map(m => `<button type="button" class="mt-item${actual === m.id ? ' activo' : ''}" onclick="navIr('${m.id}')"><span class="mt-t">${esc(m.titulo)}</span>${navN(por[m.id])}</button>`).join('')}`).join('');
-        pintarConservando(el, `<div class="mt-cab">${CF_SOLO ? LOGO_ACTUAL_CF : LOGO_SVG}<b>${esc(CF_SOLO ? (TITULOS.menu || 'JD Solution') : 'Plaza Software')}</b>${compu ? '' : `<button type="button" class="btn-ghost btn-icono" onclick="navTodo()" aria-label="Cerrar el menú">${NAV_ICO.x}</button>`}</div>
+        pintarConservando(el, `<div class="mt-cab">${CF_SOLO ? LOGO_ACTUAL_CF : LOGO_SVG}<b>${esc(CF_SOLO ? (TITULOS.menu || 'Vertical Tech') : 'Plaza Software')}</b>${compu ? '' : `<button type="button" class="btn-ghost btn-icono" onclick="navTodo()" aria-label="Cerrar el menú">${NAV_ICO.x}</button>`}</div>
             <nav class="mt-cuerpo" aria-label="Todos los módulos">
                 <button type="button" class="mt-item${actual === 'menu' ? ' activo' : ''}" onclick="navInicio()">${NAV_ICO.inicio}<span class="mt-t">Inicio</span></button>
                 ${areas.map(id => {
@@ -9475,9 +9531,9 @@ function revisarPagos(forzar) {
             <div class="mt-pie">
                 ${CF_SOLO && esPrincipal ? `<button type="button" class="mt-item" onclick="navCajon = false; navPintarTodo(); miEmpAbrirModal()">${NAV_ICO.empresa}<span class="mt-t">Mi empresa</span></button>` : ''}
                 ${esPrincipal ? `<button type="button" class="mt-item${actual === 'admin' ? ' activo' : ''}" onclick="irA('admin')">${NAV_ICO.llave}<span class="mt-t">Claves y permisos</span></button>` : ''}
-                <button type="button" class="mt-item" onclick="navCajon = false; navPintarTodo(); verTiempos()">${NAV_ICO.reloj}<span class="mt-t">Tiempos de respuesta</span></button>
+                ${modoDev() ? `<button type="button" class="mt-item" onclick="navCajon = false; navPintarTodo(); verTiempos()">${NAV_ICO.reloj}<span class="mt-t">Tiempos de respuesta</span></button>` : ''}
                 <button type="button" class="mt-item mt-salir" onclick="cerrarSesion()">${NAV_ICO.salir}<span class="mt-t">Salir</span></button>
-                <div style="padding:.45rem .85rem .15rem;font-size:.72rem;color:var(--muted);opacity:.75">JD Solution · v1.116</div>
+                <div style="padding:.45rem .85rem .15rem;font-size:.72rem;color:var(--muted);opacity:.75">Vertical Tech · v1.116</div>
             </div>`);
     }
     navCompu.addEventListener('change', () => { navCajon = false; navPintarTodo(); });
@@ -9983,7 +10039,7 @@ function revisarPagos(forzar) {
     }
     function pendNotificar(lineas) {
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
-        const titulo = 'Plaza Valencia · ' + (lineas.length === 1 ? 'nuevo pendiente' : lineas.length + ' pendientes nuevos');
+        const titulo = nombreEmpresaUI() + ' · ' + (lineas.length === 1 ? 'nuevo pendiente' : lineas.length + ' pendientes nuevos');
         const op = { body: lineas.slice(0, 4).join('\n') + (lineas.length > 4 ? '\n…' : ''), tag: 'plaza-pendientes', renotify: true, icon: 'iconos/icon-192.png', badge: 'iconos/icon-192.png' };
         // En Android solo se puede desde el service worker de la app; en la PC también con Notification
         const sw = navigator.serviceWorker, conSW = sw && sw.getRegistration ? sw.getRegistration().catch(() => null) : Promise.resolve(null);
@@ -10292,6 +10348,9 @@ function revisarPagos(forzar) {
         filas.filter(f => f.tienda && f.fecha).forEach(f => (porTienda[f.tienda] = porTienda[f.tienda] || []).push(f));
         Object.values(porTienda).forEach(lista => {
             lista.sort((a, b) => a.fecha.localeCompare(b.fecha) || ordenTurno(a.turno) - ordenTurno(b.turno) || a.fila - b.fila);
+            // (30/11) Local con varias cajas (la ficha trae el N° de caja): cada caja se compara con lo que le dejaron
+            // las cajas del turno anterior del local ("Dejé para"; sin reparto, lo que dejó va a su misma caja).
+            if (lista.some(f => f.caja > 0)) { calcularFondoPorCaja(lista, mapa); return; }
             for (let i = 1; i < lista.length; i++) {
                 const prev = lista[i - 1], f = lista[i];
                 const n = v => Number(v) || 0;
@@ -10303,12 +10362,50 @@ function revisarPagos(forzar) {
         return mapa;
     }
 
+    // Lo que una caja del turno anterior dejó para la caja k: [bs, $]
+    function fondoDejadoPara(p, k) {
+        const n = v => Number(v) || 0;
+        if (Array.isArray(p.dejePara) && p.dejePara.length) return p.dejePara.filter(x => Number(x.caja) === k).reduce((a, x) => [a[0] + n(x.bs), a[1] + n(x.usd)], [0, 0]);
+        return (p.caja || 1) === k ? [n(p.bs.dejo), n(p.divisas.dejo)] : [0, 0];
+    }
+    function calcularFondoPorCaja(lista, mapa) {
+        const turnos = [];   // [{ clave, filas }] en orden (fecha y turno)
+        lista.forEach(f => { const clave = f.fecha + '|' + ordenTurno(f.turno); const t = turnos[turnos.length - 1];
+            if (t && t.clave === clave) t.filas.push(f); else turnos.push({ clave, filas: [f] }); });
+        const r2 = v => Math.round(v * 100) / 100;
+        for (let i = 1; i < turnos.length; i++) {
+            const antes = turnos[i - 1].filas;
+            turnos[i].filas.forEach(f => {
+                const k = f.caja || 1;
+                let bs = 0, usd = 0; const de = [];
+                antes.forEach(p => { const [b, u] = fondoDejadoPara(p, k); if (b > 0.001 || u > 0.001) { bs += b; usd += u; de.push({ p, bs: b, usd: u }); } });
+                const p0 = antes[0];
+                // "prev" con la forma de siempre (la tabla de Fondo y la línea del detalle lo usan): lo que le dejaron a esta caja
+                const prev = { fecha: p0.fecha, turno: p0.turno, caja: 0, de,
+                    cajero: de.length ? de.map(x => (x.p.caja ? 'Caja ' + x.p.caja + ' ' : '') + x.p.cajero).join(', ') : 'Ninguna caja le dejó fondo',
+                    bs: { dejo: r2(bs) }, divisas: { dejo: r2(usd) } };
+                const difBs = r2((Number(f.bs.recibido) || 0) - bs), difUsd = r2((Number(f.divisas.recibido) || 0) - usd);
+                const saltoDias = Math.round((aFecha(f.fecha) - aFecha(p0.fecha)) / 86400000);
+                mapa[f.fila] = { prev, f, difBs, difUsd, dif: Math.abs(difBs) > 0.01 || Math.abs(difUsd) > 0.01, saltoDias, porCaja: true };
+            });
+        }
+    }
+
     // Línea en el detalle de la caja
     function cuaFondoLinea(f) {
         const x = fondoDe(f.fila);
         if (!x) return '<div class="nota-fila">Fondo: no hay caja anterior cargada de esta tienda para comparar.</div>';
         const p = x.prev;
         const txt = `${esc(p.turno)} ${fechaBonita(p.fecha)} (${esc(p.cajero)})`;
+        // (30/11) Varias cajas: lo que le dejaron a ESTA caja las cajas del turno anterior
+        if (x.porCaja) {
+            const de = (p.de || []).map(d => `${d.p.caja ? 'Caja ' + d.p.caja : esc(d.p.cajero)}: ${[d.bs > 0.001 ? fmtMoneda(d.bs, 'Bs') : '', d.usd > 0.001 ? fmtMoneda(d.usd, '$') : ''].filter(Boolean).join(' y ')}`).join(' · ');
+            const cuando = `${esc(p.turno)} ${fechaBonita(p.fecha)}`;
+            if (!x.dif) return `<div class="fondo-linea ok">Caja ${f.caja || 1}: recibió lo que le dejaron · ${cuando}${de ? ' · ' + de : ' · nadie le dejó fondo'}</div>`;
+            return `<div class="fondo-linea mal">Caja ${f.caja || 1}: el fondo no coincide con lo que le dejaron · ${cuando}${de ? ' (' + de + ')' : ' (ninguna caja le dejó fondo)'}:
+                ${Math.abs(x.difBs) > 0.01 ? `le dejaron ${fmtMoneda(p.bs.dejo || 0, 'Bs')}, recibió ${fmtMoneda(f.bs.recibido || 0, 'Bs')} (${conSigno(x.difBs, 'Bs')})` : ''}
+                ${Math.abs(x.difUsd) > 0.01 ? `${Math.abs(x.difBs) > 0.01 ? ' · ' : ''}le dejaron ${fmtMoneda(p.divisas.dejo || 0, '$')}, recibió ${fmtMoneda(f.divisas.recibido || 0, '$')} (${conSigno(x.difUsd, '$')})` : ''}</div>`;
+        }
         if (!x.dif) return `<div class="fondo-linea ok">Fondo recibido igual a lo que dejó la caja anterior · ${txt}</div>`;
         return `<div class="fondo-linea mal">Fondo no coincide con la caja anterior · ${txt}:
             ${Math.abs(x.difBs) > 0.01 ? `dejó ${fmtMoneda(p.bs.dejo || 0, 'Bs')}, recibió ${fmtMoneda(f.bs.recibido || 0, 'Bs')} (${conSigno(x.difBs, 'Bs')})` : ''}
@@ -10352,7 +10449,7 @@ function revisarPagos(forzar) {
         cont.innerHTML = `<table><thead><tr><th class="izq">Tienda</th><th class="izq">Cierre (dejó)</th><th>Dejó</th><th class="izq">Apertura (recibió)</th><th>Recibió</th>
             <th>Diferencia</th><th class="izq">Estado</th></tr></thead><tbody>` +
             lista.map(x => `<tr class="fila-link" onclick="fondoIr(${x.f.fila}, '${x.f.fecha}')" title="Abrir la caja que recibió">
-                <td class="izq">${esc(x.f.tienda)}</td>
+                <td class="izq">${esc(x.f.tienda)}${x.f.caja ? ` · Caja ${x.f.caja}` : ''}</td>
                 <td class="izq">${fechaBonita(x.prev.fecha)} ${esc(x.prev.turno)}<small class="nota-fila">${esc(x.prev.cajero)}</small></td>
                 <td>${montos(x.prev.bs.dejo, x.prev.divisas.dejo)}</td>
                 <td class="izq">${fechaBonita(x.f.fecha)} ${esc(x.f.turno)}<small class="nota-fila">${esc(x.f.cajero)}${x.saltoDias > 1 ? ` · ${x.saltoDias - 1} día(s) sin cajas en medio` : ''}</small></td>
@@ -11098,7 +11195,7 @@ function revisarPagos(forzar) {
             };
 
             let y = grafico(imgTotal, 'Venta total por día', `Suma de ${tiendasTxt.toLowerCase()}, en ${monedaTxt}.`, 28, 72);
-            y = grafico(imgTiendas, 'Venta por tienda y día', 'Orden fijo de las barras en cada día: Santa Rosa, Ricardo Urriera, Isabelica, Parcelas.', y + 8, 72);
+            y = grafico(imgTiendas, 'Venta por tienda y día', 'Orden fijo de las barras en cada día: ' + TIENDAS_ORDEN.map(t => t.nombre).join(', ') + '.', y + 8, 72);
 
             // Leyenda de colores del segundo gráfico
             let x = M;
@@ -11457,7 +11554,7 @@ function revisarPagos(forzar) {
         cont.innerHTML = lista.map(({ f, c }) => `
             <button type="button" class="caja-card ${c.estado} ${f.fila === seleccion ? 'selected' : ''}" data-fila="${f.fila}" onclick="seleccionar(${f.fila})">
                 <div class="caja-top">
-                    <span class="caja-title">${esc(f.tienda)} · ${esc(f.turno)}</span>
+                    <span class="caja-title">${esc(f.tienda)}${f.caja ? ' · Caja ' + f.caja : ''} · ${esc(f.turno)}</span>
                     <span class="chip ${c.estado}">${TEXTO_ESTADO[c.estado]}${borradores[f.fila] ? ' *' : ''}</span>
                 </div>
                 <div class="caja-sub">${esc(f.cajero)} · ${esc(f.ficha)} · ${fechaBonita(f.fecha)}</div>
@@ -11483,7 +11580,7 @@ function revisarPagos(forzar) {
                 fondo.addEventListener('click', e => { if (e.target === fondo) cuaCerrarCaja(); });
                 document.body.appendChild(fondo);
             }
-            document.getElementById('cuaDlgTitulo').textContent = `Caja · ${f.tienda} · ${f.turno} · ${fechaBonita(f.fecha)}`;
+            document.getElementById('cuaDlgTitulo').textContent = `Caja${f.caja ? ' ' + f.caja : ''} · ${f.tienda} · ${f.turno} · ${fechaBonita(f.fecha)}`;
             const caja = fondo.firstElementChild;
             if (lay.parentElement !== caja) {
                 sitio.style.minHeight = lay.offsetHeight + 'px';   // la página no salta mientras la lista está en la ventana
@@ -11528,7 +11625,7 @@ function revisarPagos(forzar) {
         cont.innerHTML = `
             <div class="det-head">
                 <div class="det-info">
-                    <div><strong>${esc(f.tienda)}</strong> · Turno <strong>${esc(f.turno)}</strong></div>
+                    <div><strong>${esc(f.tienda)}</strong>${f.caja ? ` · <strong>Caja ${f.caja}</strong>` : ''} · Turno <strong>${esc(f.turno)}</strong></div>
                     <div>Cajero: <strong>${esc(f.cajero)}</strong></div>
                     <div>Ficha ${esc(f.ficha)} · ${fechaBonita(f.fecha)} · Fila ${f.fila}
                         ${cuaFechaAbierta || cuaBorrarAbierta ? '' : `<button type="button" class="btn-ghost btn-mini" onclick="cuaAbrirFecha()" title="La ficha se subió otro día (sin internet, sin luz)">Cambiar fecha</button>
@@ -11699,8 +11796,8 @@ function revisarPagos(forzar) {
     // Las mismas opciones de la ficha para no escribir a mano. Vienen del módulo "Listas de la ficha" (Firebase, config/ficha);
     // mientras llegan, las de siempre.
     let CUA_LISTAS = {
-        tdd: { banco: ['R4', 'BNC', 'Bancrecer', 'BDV'], titular: ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero'] },
-        pm:  { banco: ['R4', 'BNC', 'Bancrecer', 'BDV', 'Provincial'], titular: ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero', 'Lisbeth Perez', 'Wander Daniel Paredes'] }
+        tdd: { banco: ['R4', 'BNC', 'Bancrecer', 'BDV'], titular: CF_SOLO ? ['Empresa'] : ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero'] },   // (30/11) clientes: sin titulares de Plaza Valencia
+        pm:  { banco: ['R4', 'BNC', 'Bancrecer', 'BDV', 'Provincial'], titular: CF_SOLO ? ['Empresa'] : ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero', 'Lisbeth Perez', 'Wander Daniel Paredes'] }
     };
 
     // ==========================================
@@ -12596,10 +12693,16 @@ function revisarPagos(forzar) {
                        ['titularesTDD', 'Titulares de TDD', 'A nombre de quién está cada punto de venta.'],
                        ['bancosPM', 'Bancos de pago móvil', 'Los bancos donde llegan los pagos móviles.'],
                        ['titularesPM', 'Titulares de pago móvil', 'A nombre de quién está cada cuenta de pago móvil.'],
-                       ['tiposGasto', 'Tipos de gasto', 'Lo que se elige en los gastos en Bs y en divisas de la ficha.']];
+                       ['tiposGasto', 'Tipos de gasto', 'Lo que se elige en los gastos en Bs y en divisas de la ficha.'],
+                       // (30/11) Billetes para contar el envío en la ficha (desglose); van de mayor a menor
+                       ['billetesBs', 'Billetes en bolívares', 'Los billetes que se cuentan al tocar "Envío (Bs)" en la ficha.'],
+                       ['billetesUsd', 'Billetes en divisas', 'Los billetes que se cuentan al tocar "Envío ($)" en la ficha.']];
+    const flEsBillete = k => k === 'billetesBs' || k === 'billetesUsd';
+    const flTexto = (k, x) => flEsBillete(k) ? (k === 'billetesBs' ? 'Bs ' : '$ ') + Number(x).toLocaleString('es-VE') : x;
     let flDatos = null, flBorrador = null, flError = '', flPidiendo = null, flNuevo = {};
     function flUsar(l) {
         flDatos = l; flBorrador = {}; FL_LISTAS.forEach(([k]) => { flBorrador[k] = (l[k] || []).slice(); });
+        flBorrador.cajas = Object.assign({}, l.cajas || {});   // (30/11) cajas por local
         CUA_LISTAS = { tdd: { banco: l.bancosTDD, titular: l.titularesTDD }, pm: { banco: l.bancosPM, titular: l.titularesPM } };
     }
     function flCargar() {
@@ -12611,7 +12714,21 @@ function revisarPagos(forzar) {
     // El Cuadre de caja las pide una vez al abrir "Agregar" o "Modificar" (y redibuja la caja cuando llegan)
     function flAsegurar() { if (!flDatos && !flPidiendo) flCargar().then(() => { if (seleccion !== null && flDatos) renderDetalle(); }); }
     function flIniciar() { flPintar(); flCargar(); }
-    const flCambio = () => !!flDatos && FL_LISTAS.some(([k]) => JSON.stringify(flBorrador[k]) !== JSON.stringify(flDatos[k]));
+    const flCajasIguales = (a, b) => flTiendas().every(t => (parseInt((a || {})[t], 10) || 1) === (parseInt((b || {})[t], 10) || 1));
+    const flCambio = () => !!flDatos && (FL_LISTAS.some(([k]) => JSON.stringify(flBorrador[k]) !== JSON.stringify(flDatos[k])) || !flCajasIguales(flBorrador.cajas, flDatos.cajas));
+    // (30/11) Locales de la empresa (para "Cajas por local"), también Plaza Valencia
+    function flTiendas() { try { return TIENDAS_ORDEN.map(x => x.nombre).filter(Boolean); } catch (e) { return []; } }
+    function flCajasPoner(i, v) { const t = flTiendas()[i]; if (!t) return; const n = parseInt(v, 10); flBorrador.cajas[t] = n >= 1 && n <= 50 ? n : (v === '' ? 1 : flBorrador.cajas[t]); const b = document.getElementById('flBtnGuardar'); if (b) b.disabled = !flCambio(); }
+    function flTarjetaCajas() {
+        const ts = flTiendas();
+        if (!ts.length) return '';
+        return `<div class="grafico-card fl-lista">
+            <div class="grafico-head"><h3>Cajas por local</h3></div>
+            <div class="grafico-sub">Cuántas cajas trabajan a la vez en cada local. Con más de 1, cada equipo de la ficha queda como "Caja 1", "Caja 2"... (lo elige un administrador con su clave) y el fondo se revisa caja por caja.</div>
+            <div class="fl-items">${ts.map((t, i) => `<div class="fl-item"><label for="flCaja${i}" style="flex:1">${esc(t)}</label>
+                <input type="number" id="flCaja${i}" min="1" max="50" step="1" inputmode="numeric" style="width:5.5rem" value="${parseInt(flBorrador.cajas[t], 10) || 1}" oninput="flCajasPoner(${i}, this.value)"></div>`).join('')}</div>
+        </div>`;
+    }
     function flPintar() { const el = document.getElementById('flContenido'); if (el) pintarConservando(el, flVista()); }
     function flVista() {
         if (!flDatos) return flError ? `<div class="banner error" style="display:block">No se pudieron leer las listas: ${esc(flError)}</div>
@@ -12622,20 +12739,20 @@ function revisarPagos(forzar) {
             return `<div class="grafico-card fl-lista">
                 <div class="grafico-head"><h3>${titulo}</h3><span class="chip st-info">${l.length}</span></div>
                 <div class="grafico-sub">${ayuda}</div>
-                <div class="fl-items">${l.map((x, i) => `<div class="fl-item"><span>${esc(x)}</span>
+                <div class="fl-items">${l.map((x, i) => `<div class="fl-item"><span>${esc(flTexto(k, x))}</span>
                     <button type="button" class="btn-ghost btn-mini" title="Subir" onclick="flMover('${k}', ${i}, -1)" ${i ? '' : 'disabled'}>▲</button>
                     <button type="button" class="btn-ghost btn-mini" title="Bajar" onclick="flMover('${k}', ${i}, 1)" ${i < l.length - 1 ? '' : 'disabled'}>▼</button>
                     <button type="button" class="btn-ghost btn-mini btn-quitar" title="Quitar" onclick="flQuitar('${k}', ${i})" ${l.length > 1 ? '' : 'disabled'}>✕</button></div>`).join('')}</div>
                 <form class="fl-agregar" onsubmit="event.preventDefault(); flAgregar('${k}')">
                     <label for="fl-${k}" class="sr-only">Agregar a ${titulo}</label>
-                    <input type="text" id="fl-${k}" maxlength="40" placeholder="Agregar..." value="${esc(flNuevo[k] || '')}" oninput="flNuevo['${k}'] = this.value">
+                    <input type="text" id="fl-${k}" maxlength="40" ${flEsBillete(k) ? 'inputmode="decimal" placeholder="Billete, ej. 1000"' : 'placeholder="Agregar..."'} value="${esc(flNuevo[k] || '')}" oninput="flNuevo['${k}'] = this.value">
                     <button type="submit" class="btn-ghost">＋ Agregar</button></form>
             </div>`;
         };
         const hist = (flDatos.cambios || []).slice(0, 10);
         return `<div class="nota" style="margin-top:0">Lo que se elige en la ficha de las tiendas. Se guarda en <b>el servidor</b>: la ficha toma los cambios la próxima vez que se abra con internet, y el Cuadre de caja los usa al agregar o modificar pagos. El orden de aquí es el orden en la ficha.
             ${flDatos.actualizado ? `Último cambio: ${esc(flDatos.actualizado)} por ${esc(flDatos.por)}.` : 'Todavía son las de siempre (nadie las ha cambiado).'}</div>
-            <div class="fl-grid">${FL_LISTAS.map(tarjeta).join('')}</div>
+            <div class="fl-grid">${flTarjetaCajas()}${FL_LISTAS.map(tarjeta).join('')}</div>
             <div class="req-acciones" style="justify-content:flex-end">
                 <button type="button" class="btn-ghost" onclick="flUsar(flDatos); flPintar()" ${cambio ? '' : 'disabled'}>Descartar cambios</button>
                 <button type="button" class="btn-primary" id="flBtnGuardar" onclick="flGuardar()" ${cambio ? '' : 'disabled'}>Guardar cambios</button></div>
@@ -12646,7 +12763,16 @@ function revisarPagos(forzar) {
     function flAgregar(k) {
         const v = String(flNuevo[k] || '').replace(/\s+/g, ' ').trim();
         if (!v) return;
-        if (flBorrador[k].some(x => x.toLowerCase() === v.toLowerCase())) { mostrarBanner(`"${v}" ya está en la lista.`, 'warn'); return; }
+        if (flEsBillete(k)) {   // billetes: número mayor que 0, sin repetir, de mayor a menor
+            const n = Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100) / 100;
+            if (!(n > 0)) { mostrarBanner('Escriba el valor del billete, por ejemplo 1000.', 'warn'); return; }
+            if (flBorrador[k].some(x => Number(x) === n)) { mostrarBanner(`El billete de ${flTexto(k, n)} ya está en la lista.`, 'warn'); return; }
+            if (flBorrador[k].length >= 15) { mostrarBanner('Máximo 15 billetes.', 'warn'); return; }
+            flBorrador[k].push(n); flBorrador[k].sort((a, b) => b - a); flNuevo[k] = ''; flPintar();
+            const inp = document.getElementById('fl-' + k); if (inp) inp.focus();
+            return;
+        }
+        if (flBorrador[k].some(x => String(x).toLowerCase() === v.toLowerCase())) { mostrarBanner(`"${v}" ya está en la lista.`, 'warn'); return; }
         if (flBorrador[k].length >= 30) { mostrarBanner('Máximo 30 opciones por lista.', 'warn'); return; }
         flBorrador[k].push(v); flNuevo[k] = ''; flPintar();
         const inp = document.getElementById('fl-' + k); if (inp) inp.focus();
@@ -12657,8 +12783,7 @@ function revisarPagos(forzar) {
         const btn = document.getElementById('flBtnGuardar');
         btnCargando(btn, 'Guardando...');
         try {
-            const r = await llamarApi({ action: 'fl_guardar', listas: flBorrador });
-            flUsar(r.listas);
+            const r = await llamarApi({ action: 'fl_guardar', listas: Object.assign({}, flBorrador, { cajas: Object.assign({}, flBorrador.cajas) }) });            flUsar(r.listas);
             mostrarBanner('Listas guardadas. ' + (r.cambio || ''), 'ok');
         } catch (e) { mostrarBanner('No se pudo guardar: ' + e.message, 'error'); }
         flPintar();
@@ -12813,7 +12938,7 @@ function revisarPagos(forzar) {
                     <td>${fmtMoneda(i.monto, 'Bs')}</td>
                     ${key === 'pm' || key === 'tdd' ? `<td class="izq"><span class="chip ${i.verificado ? 'st-ok' : 'st-pend'}">${i.verificado ? 'Validado' : 'Pendiente'}</span></td>` : ''}
                     <td class="des-botones"><button type="button" class="btn-ghost btn-mini" onclick="cuaEditarItem('${id(i)}')">${id(i) === cuaItemEditando ? 'Cerrar' : 'Modificar'}</button>
-                        ${i.hoja === 'general' && !i.verificado ? `<button type="button" class="btn-ghost btn-mini btn-quitar" onclick="cuaBorrarItem('${id(i)}')">${id(i) === cuaItemBorrando ? 'Cerrar' : 'Eliminar'}</button>` : ''}</td></tr>`).join('') +
+                        ${(i.hoja === 'general' && !i.verificado) || cuaPuedeBorrarNom(i) ? `<button type="button" class="btn-ghost btn-mini btn-quitar" onclick="cuaBorrarItem('${id(i)}')">${id(i) === cuaItemBorrando ? 'Cerrar' : 'Eliminar'}</button>` : ''}</td></tr>`).join('') +
                 `</tbody></table>` : `<div class="empty">${info.vacio}</div>`}
             ${items.find(i => id(i) === cuaItemBorrando) ? cuaFormBorrar(items.find(i => id(i) === cuaItemBorrando)) : ''}
             ${notaCred}
@@ -13000,10 +13125,15 @@ function revisarPagos(forzar) {
     // ---------- Eliminar un lote de TDD, un pago móvil o el Biopago de la ficha (clave de administrador y motivo) ----------
     let cuaItemBorrando = null;   // 'hoja:fila' del renglón que se va a eliminar
     function cuaBorrarItem(id) { cuaItemBorrando = cuaItemBorrando === id ? null : id; cuaItemEditando = null; cuaAjustando = null; cuaAgregando = null; renderDetalle(); }
+    // (30/11) Créditos y gastos de la ficha (BD NOMINA): se pueden eliminar en las empresas cliente (Plaza Valencia: Google)
+    function cuaPuedeBorrarNom(i) { return i.hoja === 'nomina' && /^(credito|gasto|gastoUsd)$/.test(i.tipo) && typeof CF_SOLO !== 'undefined' && CF_SOLO; }
+    const cuaMontoItem = i => i.tipo === 'gastoUsd' ? (i.usd || 0) : i.monto;
     function cuaFormBorrar(i) {
-        const que = i.tipo === 'tdd' ? `el lote ${esc(i.ref)} (${esc(i.banco)})` : i.tipo === 'pm' ? `el pago móvil ${esc(i.ref)} (${esc(i.banco)})` : 'el Biopago';
+        const nom = i.hoja === 'nomina', mon = i.tipo === 'gastoUsd' ? '$' : 'Bs';
+        const que = i.tipo === 'tdd' ? `el lote ${esc(i.ref)} (${esc(i.banco)})` : i.tipo === 'pm' ? `el pago móvil ${esc(i.ref)} (${esc(i.banco)})`
+            : i.tipo === 'credito' ? `el crédito de ${esc(i.cliente || '—')}` : nom ? `el gasto "${esc(i.descripcion || i.cliente || '—')}"` : 'el Biopago';
         return `<div class="des-form des-form-borrar">
-            <div class="des-titulo">Eliminar ${que} de ${fmtMoneda(i.monto, 'Bs')}</div>
+            <div class="des-titulo">Eliminar ${que} de ${fmtMoneda(cuaMontoItem(i), mon)}</div>
             <div class="des-acciones">
                 <input type="text" id="cuab-motivo" placeholder="Motivo (obligatorio)" maxlength="150">
                 ${claveAdmin ? '<span class="nota-fila">Clave de administrador ingresada</span>'
@@ -13011,7 +13141,8 @@ function revisarPagos(forzar) {
                 <button type="button" class="btn-ghost" onclick="cuaBorrarItem(null)">Cancelar</button>
                 <button type="button" class="btn-danger" id="cuab-guardar" onclick="cuaConfirmarBorrarItem('${i.hoja}:${i.fila}')">Eliminar</button>
             </div>
-            <div class="nota">Se quita de FLUJO DE CAJA GENERAL y el total de la ficha en CUADRE DE CAJA baja ${fmtMoneda(i.monto, 'Bs')}. Lo que tenía queda en BD VALIDACIONES y como comentario de la caja. Un pago ya validado no se puede eliminar.</div>
+            <div class="nota">${nom ? `Se quita de BD NOMINA (y de Cuentas por cobrar) y el total de la ficha en CUADRE DE CAJA baja ${fmtMoneda(cuaMontoItem(i), mon)}. Lo que tenía queda en BD VALIDACIONES y como comentario de la caja. No se puede si ya está pagado o tiene abonos en Cuentas por cobrar.`
+                : `Se quita de FLUJO DE CAJA GENERAL y el total de la ficha en CUADRE DE CAJA baja ${fmtMoneda(i.monto, 'Bs')}. Lo que tenía queda en BD VALIDACIONES y como comentario de la caja. Un pago ya validado no se puede eliminar.`}</div>
         </div>`;
     }
     async function cuaConfirmarBorrarItem(id) {
@@ -13026,7 +13157,7 @@ function revisarPagos(forzar) {
         btnCargando(btn, 'Eliminando...');
         try {
             const r = await cuaCorregirApi({ action: 'cuadre_eliminar', fila: f.fila, motivo, claveAdmin: cAdmin, control: cuaControl(f),
-                                        item: { hoja: item.hoja, fila: item.fila, tipo: item.tipo }, anterior: { monto: item.monto, ref: item.ref } });
+                                        item: { hoja: item.hoja, fila: item.fila, tipo: item.tipo }, anterior: { monto: cuaMontoItem(item), ref: item.ref } });
             claveAdmin = cAdmin;
             const i = filas.findIndex(x => x.fila === f.fila);
             if (i >= 0 && r.fila) filas[i] = Object.assign({ comentarios: r.comentarios || filas[i].comentarios }, r.fila);
@@ -13120,7 +13251,17 @@ function revisarPagos(forzar) {
         const btn = document.getElementById('cuab-borrar');
         btnCargando(btn, 'Eliminando...');
         try {
-            const r = await cuaCorregirApi({ action: 'cuadre_borrar', fila: f.fila, motivo, claveAdmin: cAdmin, control: cuaControl(f) });
+            const pedir = extra => cuaCorregirApi(Object.assign({ action: 'cuadre_borrar', fila: f.fila, motivo, claveAdmin: cAdmin, control: cuaControl(f) }, extra || {}));
+            let r;
+            try { r = await pedir(); }
+            catch (e) {
+                // (30/11) Lo enviado ya estaba marcado como recibido: se ofrece desmarcarlo y eliminar en un solo paso
+                if (!/marcado como recibido/i.test(e.message)) throw e;
+                if (!confirm('Lo que envió esta caja ya está marcado como RECIBIDO en Control de efectivo.\n\n¿Desmarcarlo y eliminar la caja de todas formas? Ese monto saldrá del disponible y quedará anotado en la bitácora.')) {
+                    btn.disabled = false; btn.textContent = 'Eliminar caja'; mostrarBanner('No se eliminó: lo enviado sigue marcado como recibido.', 'warn'); return;
+                }
+                r = await pedir({ desmarcarRecibido: true });
+            }
             claveAdmin = cAdmin;
             filas = filas.filter(x => x.fila !== f.fila);
             delete cuaItems[f.fila]; delete borradores[f.fila];
@@ -13193,8 +13334,10 @@ function revisarPagos(forzar) {
             ${items.length ? `<table class="des-tabla"><thead><tr><th class="izq">Trabajador / quién</th><th class="izq">Descripción</th><th>Monto</th><th></th></tr></thead><tbody>` +
                 items.map(i => `<tr class="${id(i) === cuaItemEditando ? 'des-editando' : ''}"><td class="izq">${esc(i.cliente || '—')}</td><td class="izq">${esc(i.descripcion || '—')}</td>
                     <td>${fmtMoneda(monto(i), mon)}</td>
-                    <td><button type="button" class="btn-ghost btn-mini" onclick="cuaEditarItem('${id(i)}')">${id(i) === cuaItemEditando ? 'Cerrar' : 'Modificar'}</button></td></tr>`).join('') +
+                    <td class="des-botones"><button type="button" class="btn-ghost btn-mini" onclick="cuaEditarItem('${id(i)}')">${id(i) === cuaItemEditando ? 'Cerrar' : 'Modificar'}</button>
+                        ${cuaPuedeBorrarNom(i) ? `<button type="button" class="btn-ghost btn-mini btn-quitar" onclick="cuaBorrarItem('${id(i)}')">${id(i) === cuaItemBorrando ? 'Cerrar' : 'Eliminar'}</button>` : ''}</td></tr>`).join('') +
                 '</tbody></table>' : '<div class="nota">No hay gastos de esta ficha en BD NOMINA.</div>'}
+            ${items.find(i => id(i) === cuaItemBorrando) ? cuaFormBorrar(items.find(i => id(i) === cuaItemBorrando)) : ''}
             ${info.sinSeparar ? '<div class="nota">Gastos de fichas anteriores al cambio (sin N° de ficha): no se pudieron separar por turno, se muestran todos los del día.</div>'
               : (info.porSuma ? '<div class="nota">Gastos sin N° de ficha (registros anteriores): se tomaron los del día que suman exactamente el gasto de esta ficha.</div>' : '') +
                 (info.otroTurno ? `<div class="nota">${info.otroTurno} gasto(s) de ese día son del otro turno y no se muestran.</div>` : '')}
@@ -13685,7 +13828,7 @@ function revisarPagos(forzar) {
     // ==========================================
     // VALIDAR PAGOS - FASE 1: CARGA DE MOVIMIENTOS BANCARIOS
     // ==========================================
-    const TITULARES_PAGO = ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero', 'Lisbeth Perez'];
+    const TITULARES_PAGO = CF_SOLO ? ['Empresa'] : ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero', 'Lisbeth Perez'];   // (30/11) clientes: sin nombres de Plaza Valencia
     const TIPOS_MOV = { PAGO_MOVIL: 'Pago móvil', LOTE: 'Lote TDD', COMISION: 'Comisión', OTRO_CREDITO: 'Otro crédito', OTRO_DEBITO: 'Otro débito' };
     let pagCuentas = [];          // [{ banco, cuenta, titular }]
     let pagPrevias = [];          // archivos leídos que aún no se guardan
@@ -16593,7 +16736,7 @@ function revisarPagos(forzar) {
     // Con un script anterior que no la tiene: se identifica la clave con "login", que existe en todas las versiones.
     async function nomQuienAutoriza(claveAdm) {
         try { return (await llamarApi({ action: 'nom_autorizar', claveAdmin: claveAdm })).autorizadoPor; }
-        catch (e) { if (!/todavía no tiene esta función|Acción no válida/.test(e.message)) throw e; }
+        catch (e) { if (CF_SOLO || !/todavía no tiene esta función|Acción no válida/.test(e.message)) throw e; }   // (30/11) cliente: nunca al Google de Plaza Valencia
         let d = null;
         try {
             const resp = await fetch(WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'login', clave: claveAdm }) });
@@ -17447,7 +17590,7 @@ function revisarPagos(forzar) {
             cx = M; vals.forEach((v, j) => { x.font = fuente(18, j === 0 ? 600 : 500); x.fillStyle = j === 0 ? (horEsCaja(r.w.cargo) ? C.caja : C.resto) : C.texto; x.fillText(recorta(v, cols[j][1] - 20), cx + 12, y + 23); cx += cols[j][1]; });
             y += 46;
         });
-        x.fillStyle = C.gris; x.font = fuente(16); x.fillText(`Plaza Valencia · enviado el ${fechaBonita(fechaLocalHoy())}`, M, y + 40);
+        x.fillStyle = C.gris; x.font = fuente(16); x.fillText(`${nombreEmpresaUI()} · enviado el ${fechaBonita(fechaLocalHoy())}`, M, y + 40);
         return cv.toDataURL('image/png');
     }
     // Enviar: primero se ve la imagen; al confirmar va al grupo de la tienda y a sus encargados
@@ -17890,7 +18033,7 @@ function revisarPagos(forzar) {
             <div class="req-sub" style="margin-bottom:.65rem">Paso 1: agrega o edita al trabajador con su <b>perfil</b> y <b>local</b> (las opciones avanzadas son opcionales).</div>
             <div class="req-acciones" style="margin-top:0">
                 <button type="button" class="btn-primary" onclick="perEditarTrabajador('')">+ Nuevo trabajador</button>
-                <button type="button" class="btn-ghost" id="perBtnImportar" onclick="perImportar()">Importar la lista de la ficha</button>
+                ${CF_SOLO ? '' : '<button type="button" class="btn-ghost" id="perBtnImportar" onclick="perImportar()">Importar la lista de la ficha</button>'}
                 ${lista.some(t => t.activo) ? `<button type="button" class="btn-ghost" onclick="perElegirCarnets([${lista.filter(t => t.activo).map(t => `'${esc(t.id)}'`).join(',')}])">Imprimir carnets…</button>` : ''}
             </div>
             ${lista.length ? `<div class="tabla-wrap"><table class="req-tabla"><thead><tr><th class="izq">ID</th><th class="izq">Trabajador</th><th class="izq">Cargo</th><th class="izq">Perfil</th>
@@ -17902,7 +18045,7 @@ function revisarPagos(forzar) {
                 <td>${p ? perPagoTxt(p) : '—'}</td><td class="izq">${esc(t.telefono) || '—'}</td>
                 <td class="izq"><span class="chip ${t.activo ? 'st-ok' : 'st-pend'}">${t.activo ? 'Activo' : 'Inactivo'}</span></td>
                 <td><button type="button" class="btn-ghost btn-mini" onclick="perEditarTrabajador('${esc(t.id)}')">Modificar</button></td></tr>`; }).join('')}
-            </tbody></table></div>` : `<div class="empty">${perDatos.trabajadores.length ? 'Ningún trabajador con estos filtros.' : 'Todavía no hay trabajadores. Pulse "Importar la lista de la ficha" para traer los nombres que ya usa la ficha, o agréguelos uno por uno.'}</div>`}
+            </tbody></table></div>` : `<div class="empty">${perDatos.trabajadores.length ? 'Ningún trabajador con estos filtros.' : (CF_SOLO ? 'Todavía no hay trabajadores. Agréguelos con "+ Nuevo trabajador".' : 'Todavía no hay trabajadores. Pulse "Importar la lista de la ficha" para traer los nombres que ya usa la ficha, o agréguelos uno por uno.')}</div>`}
             <div class="nota">Los trabajadores activos aparecen en la ficha (cajero, gastos y asistencia) y son clientes automáticamente en Cuentas por cobrar, con el mismo ID. Para que alguien deje de salir en la ficha, márquelo como inactivo (no se borra, para no perder su historial).</div>`;
     }
 
@@ -19513,7 +19656,7 @@ function revisarPagos(forzar) {
         const acciones = `<div class="req-acciones" style="justify-content:flex-start;flex-wrap:wrap;margin:0 0 .6rem;max-width:100%">
             ${admin ? `<button type="button" class="btn-ghost btn-mini" onclick="cxpRevisar('')">＋ Factura</button><button type="button" class="btn-ghost btn-mini" onclick="cxpPrestamo()">＋ Préstamo</button>` : ''}
             <button type="button" class="btn-ghost btn-mini" onclick="cxpExcel(this)">${ico('descargar')}Excel</button>
-            ${admin ? `<button type="button" class="btn-ghost btn-mini" onclick="cxpAvisar(this, 'dia')" title="Manda ya al grupo Administración Plaza Valencia lo de hoy y lo vencido">${ico('avisar')}Avisar hoy</button>
+            ${admin ? `<button type="button" class="btn-ghost btn-mini" onclick="cxpAvisar(this, 'dia')" title="Manda ya al grupo Administración lo de hoy y lo vencido">${ico('avisar')}Avisar hoy</button>
                        <button type="button" class="btn-ghost btn-mini" onclick="cxpAvisar(this, 'semana')" title="Manda ya el resumen de la semana">${ico('avisar')}Avisar semana</button>
                        <button type="button" class="btn-ghost btn-mini" onclick="cxpEmpresaEditar()">Datos de la empresa</button>` : ''}</div>`;
         const cab = (cxp.error ? `<div class="banner error" style="display:block">${esc(cxp.error)} <button type="button" class="btn-ghost btn-mini" onclick="cxpDetener();cxpEscuchar()">Reintentar</button></div>` : '') +
@@ -20340,7 +20483,7 @@ function revisarPagos(forzar) {
     // ---------- Avisos a mano y datos de la empresa ----------
     async function cxpAvisar(btn, tipo) {
         const txt = btn.innerHTML; btnCargando(btn, 'Enviando...');
-        try { const r = await llamarApi({ action: 'cxp_avisar', tipo }); mostrarBanner(r.enviado && r.enviado.length ? 'Enviado al grupo "Administración Plaza Valencia": ' + r.enviado.join(', ') + '.' : 'No había nada que avisar.', 'ok'); }
+        try { const r = await llamarApi({ action: 'cxp_avisar', tipo }); mostrarBanner(r.enviado && r.enviado.length ? 'Enviado al grupo "Administración": ' + r.enviado.join(', ') + '.' : 'No había nada que avisar.', 'ok'); }
         catch (e) { mostrarBanner('No se pudo enviar: ' + e.message, 'error'); }
         btn.disabled = false; btn.innerHTML = txt;
     }
@@ -20452,7 +20595,12 @@ function revisarPagos(forzar) {
     const ALM_OPS = [['COMPRA', 'Compra a proveedor'], ['SIN_FACTURA', 'Ingreso sin factura'], ['DEVOLUCION', 'Devolución de cliente'], ['AJUSTE', 'Ajuste de inventario'], ['DESCUENTO', 'Descuento de inventario'],
                      ['DEV_PROVEEDOR', 'Devolución a proveedor']];   // sale mercancía de vuelta al proveedor (p. ej. devolver un préstamo)
     const almOpSale = op => op === 'DESCUENTO' || op === 'DEV_PROVEEDOR';   // operaciones que restan del almacén
-    const ALM_EMPRESA = { nombre: 'DISTRIBUIDORA PLAZA VALENCIA 20, C.A.', rif: 'J-50076678-5', direccion: 'Av. Carabobo C/C Rocío e Infante, Casa Nro 84-15, Zona Candelaria, Valencia, Carabobo', telefono: '0414-9403766' };
+    // (30/11) Empresa cliente: su nombre y RIF de "Mi empresa" (nunca los de Plaza Valencia en notas, nómina ni comprobantes)
+    const ALM_EMPRESA = CF_SOLO ? {
+        get nombre() { return String((typeof cfEmpActual !== 'undefined' && cfEmpActual && cfEmpActual.nombre) || nombreEmpresaUI()).toUpperCase(); },
+        get rif() { return (typeof cfEmpActual !== 'undefined' && cfEmpActual && cfEmpActual.rif) || ''; },
+        direccion: '', telefono: ''
+    } : { nombre: 'DISTRIBUIDORA PLAZA VALENCIA 20, C.A.', rif: 'J-50076678-5', direccion: 'Av. Carabobo C/C Rocío e Infante, Casa Nro 84-15, Zona Candelaria, Valencia, Carabobo', telefono: '0414-9403766' };
     const almCant = (n, tipo) => nfVE(tipo === 'Pesado' ? 3 : 0, 3).format(Number(n) || 0);
     const almUnidad = tipo => tipo === 'Pesado' ? 'kg' : 'und';
     const almTasa = () => { const t = tasaBCVdel(fechaLocalHoy()); return t ? t[1] : 0; };
@@ -20472,8 +20620,17 @@ function revisarPagos(forzar) {
             if (vista === 'tasasbs') cargarTasasBCV().then(() => { if (vistaActual === 'tasasbs') almPintar(); });
             almPintar(); return;
         }
+        // (30/11) Almacén por tienda: antes de nada, en qué almacén se trabaja (administrador: elige; usuario con sede: la suya)
+        if (CF_SOLO && /^(inventario|movalmacen|facturar)$/.test(vista)) {
+            if (!almSede.porTienda || !almSede.almacen) {
+                document.getElementById('almContenido').innerHTML = cargandoHTML('Revisando el almacén...');
+                try { await almSedeCargar(); } catch (e) { document.getElementById('almContenido').innerHTML = `<div class="banner error" style="display:block">${esc(e.message)}</div>`; return; }
+            }
+            almSedeBarra();
+            if (almSede.porTienda && !almSede.almacen) { almTabsPintar(); document.getElementById('almContenido').innerHTML = almSedeElegirHTML(); return; }
+        } else almSedeBarra();
         cargarTasasBCV().then(() => { if (vistaActual === almVista) almPintar(); });
-        if (almDatos) almPintar(); else document.getElementById('almContenido').innerHTML = cargandoHTML('Cargando productos...');
+        if (almDatos) { almSedeAplicar(); almPintar(); } else document.getElementById('almContenido').innerHTML = cargandoHTML('Cargando productos...');
         if (!almDatos || Date.now() - almDatosEn > 120000) await almCargar(!almDatos);
         if (almDatos && (vista === 'facturar' || vista === 'movalmacen')) {
             almPCReanudar();                                      // notas que quedaron sin confirmar: se reenvían solas
@@ -20496,7 +20653,52 @@ function revisarPagos(forzar) {
         almDatosEn = Date.now();
         almDatos = { productos: r.productos || [], clientes: r.clientes || [], categorias: r.categorias || [], proveedores: r.proveedores || [],
                      proximaNota: r.proximaNota || '', proximoIngreso: r.proximoIngreso || '', telegram: !!r.telegram, pendientes: r.pendientes || null, precios: r.precios || {} };
+        // (30/11) Almacén por tienda: la existencia que se ve es la del almacén de trabajo (y se refresca del servidor)
+        if (almSede.porTienda) { almSedeAplicar(); almSedeCargar().then(() => { almSedeAplicar(); if (/^(inventario|movalmacen|facturar)$/.test(vistaActual)) almPintar(); }).catch(() => {}); }
         if (vistaActual !== 'reportes' && vistaActual !== 'habladores' && vistaActual !== 'tasasbs') almPintar();   // Reportes/Habladores/Tasas no usan almDatos: la precarga no debe repintarlos
+    }
+
+    // ==========================================
+    // (30/11) ALMACÉN POR TIENDA (empresas cliente): cada tienda maneja su almacén. El administrador elige con botones grandes en qué
+    // almacén trabaja (una vez por pestaña, el mismo de Multi-depósito); el usuario con sede (Claves y permisos) queda fijo en la suya.
+    // Lo que mueve existencia (alm_*, cmp_*) lleva "almacen" y el servidor lo respeta (o lo fuerza a la sede del usuario).
+    // ==========================================
+    let almSede = { porTienda: false, almacen: '', fija: false, tiendas: [], stock: {} };
+    function almSedeGuardada() { try { const v = sessionStorage.getItem('md_activa_' + CF_EMPRESA) || ''; return v === '*' ? '' : v; } catch (e) { return ''; } }
+    function almSedeEfectiva() { return (typeof almSede === 'object' && almSede.almacen) || almSedeGuardada(); }
+    async function almSedeCargar() {
+        if (!CF_SOLO) return almSede;
+        const r = await llamarApi({ action: 'alm_stock_sede', almacen: almSedeGuardada() });
+        almSede = { porTienda: !!r.porTienda, almacen: r.almacen || '', fija: !!r.fija, tiendas: r.tiendas || [], stock: r.stock || {} };
+        return almSede;
+    }
+    function almSedeAplicar() {
+        if (!almSede.porTienda || !almSede.almacen || !almDatos) return;
+        almDatos.productos.forEach(p => { if ('existencia' in p) p.existencia = Number(almSede.stock[String(p.codigo).toUpperCase()] || 0); });
+    }
+    function almSedeBarra() {
+        let b = document.getElementById('almSedeBarra');
+        const cont = document.getElementById('almContenido');
+        if (!b && cont) { b = document.createElement('div'); b.id = 'almSedeBarra'; cont.insertAdjacentElement('beforebegin', b); }
+        if (!b) return;
+        const ver = almSede.porTienda && almSede.almacen && /^(inventario|movalmacen|facturar)$/.test(almVista);
+        b.className = ver ? 'nota' : 'hidden';
+        b.style.cssText = ver ? 'display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:0 0 .75rem' : '';
+        b.innerHTML = ver ? `Almacén de trabajo: <b>${esc(almSede.almacen)}</b>${almSede.fija ? ' <span class="chip st-info">su tienda</span>'
+            : ` <button type="button" class="btn-ghost btn-mini" onclick="almElegirAlmacen('')">Cambiar almacén</button>`}` : '';
+    }
+    // Pantalla de elección: un botón grande por tienda (como Crédito / Contado)
+    function almSedeElegirHTML() {
+        return `<div class="cmp-pago-preg">¿En qué almacén va a trabajar?</div>
+            <div class="cmp-pago-op" style="flex-wrap:wrap">${almSede.tiendas.map(s => `<button type="button" class="cmp-pago-btn" data-sede="${esc(s)}" onclick="almElegirAlmacen(this.dataset.sede)"><b>${esc(s)}</b><span>Almacén de ${esc(s)}</span></button>`).join('')}</div>`;
+    }
+    async function almElegirAlmacen(s) {
+        try { if (s) sessionStorage.setItem('md_activa_' + CF_EMPRESA, s); else sessionStorage.removeItem('md_activa_' + CF_EMPRESA); } catch (e) {}
+        if (!s) { almSede.almacen = ''; almSedeBarra(); document.getElementById('almContenido').innerHTML = almSedeElegirHTML(); return; }
+        document.getElementById('almContenido').innerHTML = cargandoHTML('Abriendo el almacén de ' + s + '...');
+        try { await almSedeCargar(); } catch (e) { mostrarBanner(e.message, 'error'); return; }
+        almSedeAplicar();
+        almIniciar(almVista, false);
     }
     function almModo(t) {
         const cambio = almTab !== t;
@@ -21977,13 +22179,21 @@ function revisarPagos(forzar) {
         return tipo === 'huevoSix' ? cmpPsico(unidad * 6) : unidad;
     }
     // Al mayor solo se vende charcutería: los demás productos tienen solo precio al detal
-    const cmpVendeMayor = p => !!p && p.categoria === 'Charcutería';
+    // (30/11) Botón "precio al mayor también a víveres" en Compra con foto (se recuerda en este equipo, por empresa)
+    function cmpMayorViveres() { try { return localStorage.getItem('cmp_mayor_viveres_' + CF_EMPRESA) === '1'; } catch (e) { return false; } }
+    function cmpMayorViveresCambiar() {
+        try { localStorage.setItem('cmp_mayor_viveres_' + CF_EMPRESA, cmpMayorViveres() ? '0' : '1'); } catch (e) {}
+        mostrarBanner(cmpMayorViveres() ? 'Los víveres ahora llevan también precio al mayor: escríbalo en cada renglón.' : 'Los víveres vuelven a ser solo precio al detal.', 'ok');
+        almPintar();
+    }
+    const cmpVendeMayor = p => !!p && (p.categoria === 'Charcutería' || (cmpMayorViveres() && p.categoria !== 'Insumos'));
     // Precios de un producto con su costo, merma y márgenes. libre: la persona cambió el margen (la regla especial ya no manda)
     function cmpPrecios(p, costo, v, libre) {
         const r = libre ? {} : cmpRegla(p, costo), costoReal = costo * (1 + (v.merma || 0) / 100);
         if (p.categoria === 'Insumos') return { costoReal, detal: cmpR2(costoReal), mayor: 0, margenDetal: 0, margenMayor: 0 };
         const detal = r.detal === 'mas1' ? cmpR2(costoReal + 1) : r.especial ? cmpEspecial(r.especial, costo) : (v.margenDetal >= 100 ? 0 : cmpPsico(costoReal / (1 - (v.margenDetal || 0) / 100), costoReal));
-        const mayor = !cmpVendeMayor(p) ? 0 : r.mayor === 'mas050' ? cmpR2(costo + 0.5) : (v.margenMayor >= 100 ? 0 : Math.round(costo / (1 - (v.margenMayor || 0) / 100) * 100 + 1e-6) / 100);   // al mayor: al centavo, sin terminación
+        // Víveres con el botón de "precio al mayor": sin margen guardado no se inventa (queda vacío para escribirlo)
+        const mayor = !cmpVendeMayor(p) || (p.categoria !== 'Charcutería' && !(v.margenMayor > 0)) ? 0 : r.mayor === 'mas050' ? cmpR2(costo + 0.5) : (v.margenMayor >= 100 ? 0 : Math.round(costo / (1 - (v.margenMayor || 0) / 100) * 100 + 1e-6) / 100);   // al mayor: al centavo, sin terminación
         return { costoReal, detal, mayor, margenDetal: detal > 0 ? cmpR2((1 - costoReal / detal) * 100) : 0, margenMayor: mayor > 0 ? cmpR2((1 - costo / mayor) * 100) : 0 };
     }
     // Sugerencia: los márgenes de la última vez (si tuvo precio) o la regla del manual
@@ -22585,7 +22795,7 @@ Reglas:
             + (e.fase === 'revisando' || e.revisado ? li('revisando', 'La suma no cuadró con el total: revisando con más detalle' + (en === 2 ? '...' : '')) : '')
             + li('catalogo', 'Buscando los productos en el catálogo' + (en === 3 ? '...' : ''))
             + (e.reintento ? '<li class="aviso"><span class="cmp-paso-ic">!</span>Se cortó la conexión: reintentando (no hace falta tomar la foto otra vez)...</li>'
-                : s > 50 ? '<li class="aviso"><span class="cmp-paso-ic">!</span>JD Solution está tardando en responder... espere un poco más</li>' : '');
+                : s > 50 ? '<li class="aviso"><span class="cmp-paso-ic">!</span>Vertical Tech está tardando en responder... espere un poco más</li>' : '');
     }
     function cmpLeerDetener() {
         if (cmpEsc.ctrl) try { cmpEsc.ctrl.abort(); } catch (e) {}
@@ -22645,7 +22855,7 @@ Reglas:
         try {
             const imagenes = cmp.fotos.slice();
             const leer = () => Promise.race([llamarApi({ action: 'cmp_leer', imagenes, fotosAparte: true }),
-                new Promise((_, mal) => setTimeout(() => mal(new Error('JD Solution está tardando en responder... Pasaron más de 2 minutos y medio. Vuelva a intentar en un momento; si se repite, recorte la foto a solo la factura o use "Pegar texto de otra IA".')), 150000))]);
+                new Promise((_, mal) => setTimeout(() => mal(new Error('Vertical Tech está tardando en responder... Pasaron más de 2 minutos y medio. Vuelva a intentar en un momento; si se repite, recorte la foto a solo la factura o use "Pegar texto de otra IA".')), 150000))]);
             let r = null;
             // (17/11) Primero en el servidor nuevo, con el progreso real; si allá no se puede, en Google como antes
             try {
@@ -22984,6 +23194,7 @@ Reglas:
             ${leido && Math.abs(leido - total) > 0.02 * leido ? `<span><button type="button" class="btn-ghost btn-mini" onclick="cmpIvaTodos(16)">Sumar IVA 16 % a todos</button> <button type="button" class="btn-ghost btn-mini" onclick="cmpIvaTodos(0)">Quitar el IVA a todos</button></span>` : ''}
             ${(() => { const n = cmp.lineas.filter(l => cmpAvisoCosto(l, cmpVendeMayor(cmpProd(l)))).length; return n ? `<span class="cmp-aviso-costo">${n} producto(s) con precio de venta igual o muy cerca del costo</span>` : ''; })()}
             <span>${cmp.lineas.length} renglón(es)</span>${porTienda.length ? `<span>A tiendas (al costo): ${porTienda.join(' · ')}</span>` : ''}
+            <span><button type="button" class="btn-ghost btn-mini" onclick="cmpMayorViveresCambiar()">${cmpMayorViveres() ? 'Quitar el precio al mayor a los víveres' : 'Poner también precio al mayor a los víveres'}</button></span>
             ${vanAlm.length ? `<div class="cmp-almacen-aviso"><span><b>⚠ Atención: ${vanAlm.length} producto(s) van a almacén</b> (tienen unidades sin repartir en «Queda»). Si toda la mercancía va a tiendas, revise <b>3 · Reparto a tiendas</b> antes de guardar.</span></div>`
                 : conCant.length ? `<span style="color:var(--verde-txt);font-weight:600">✓ Toda la mercancía repartida a tiendas (0 en almacén)</span>` : ''}`;
     }
@@ -24067,10 +24278,10 @@ Reglas:
         const cab = `<div class="filters"><div><label for="bspTienda">Tienda</label><select id="bspTienda" onchange="bspCambiarTienda(this.value)"><option value="">Elija la tienda</option>${CMP_TIENDAS.map(t => { const s = bspPor[t]; return `<option value="${esc(t)}"${t === bsp.tienda ? ' selected' : ''}>${esc(t)}${s && bspOcupada(s) ? (s.paso === 'cargando' ? ' · cargando…' : ' · revisando…') : s && s.paso === 'listo' ? ' · listo' : ''}</option>`; }).join('')}</select></div>
             <div style="align-self:end"><button type="button" class="btn-primary" onclick="bspRevisar()" ${ocupado || !bsp.tienda ? 'disabled' : ''}>${bsp.paso === 'inicio' ? 'Revisar precios en su BigSoft' : 'Revisar de nuevo'}</button></div></div>
             <div id="bspOtras">${bspOtrasHTML(otras)}</div>`;
-        if (bsp.paso === 'inicio') return cab + `<div class="nota">La PC de la tienda revisa los precios pendientes contra su BigSoft (como "Actualizar precios" en la tienda). Aquí se eligen y ella los carga: detal, mayor y costo en divisas, los bolívares con su tasa, y el nombre de Plaza Valencia. Debe estar encendida, con internet y con el avisador abierto.</div>`;
+        if (bsp.paso === 'inicio') return cab + `<div class="nota">La PC de la tienda revisa los precios pendientes contra su BigSoft (como "Actualizar precios" en la tienda). Aquí se eligen y ella los carga: detal, mayor y costo en divisas, los bolívares con su tasa, y el nombre de ${nombreEmpresaUI()}. Debe estar encendida, con internet y con el avisador abierto.</div>`;
         const detener = `<div class="req-acciones" style="justify-content:center"><button type="button" class="btn-ghost" onclick="bspDetener()">${ico('detener')}Detener</button></div>`;
         if (bsp.paso === 'revisando') return cab + bspEspera(`Revisando los precios en el BigSoft de ${bsp.tienda}...`) + detener;
-        if (bsp.paso === 'cargando') return cab + bspEspera(`Cargando los precios en el BigSoft de ${bsp.tienda}...`) + '<div class="nota" style="text-align:center">Puede salir de esta pantalla: la PC de la tienda los termina igual y quedan marcados en Plaza Valencia.</div>' + detener;
+        if (bsp.paso === 'cargando') return cab + bspEspera(`Cargando los precios en el BigSoft de ${bsp.tienda}...`) + '<div class="nota" style="text-align:center">Puede salir de esta pantalla: la PC de la tienda los termina igual y quedan marcados en ' + nombreEmpresaUI() + '.</div>' + detener;
         if (bsp.paso === 'error') return cab + `<div class="banner ${bsp.errorSuave ? 'warn' : 'error'}" style="display:block">${esc(bsp.error)}</div>`;   // detenido por el usuario: ámbar, no rojo
         if (bsp.paso === 'listo') {
             const f = bsp.final;
@@ -24091,7 +24302,7 @@ Reglas:
             const sinProd = x.estado === 'NOEXISTE' || x.estado === 'SINCODIGO';
             return `<tr${bsp.eligiendo === x.clave || bsp.registrando === x.clave ? ' class="bsr-activa"' : ''}><td><input type="checkbox" ${puede ? '' : 'disabled'} ${puede && bsp.marcadas[x.id] ? 'checked' : ''} onchange="bspMarcar('${esc(x.id)}', this.checked)" aria-label="Cargar ${esc(x.descripcion)}"></td>
                 <td class="izq"><b>${cod}</b></td>
-                <td class="izq">${esc(x.nombreNuevo || (x.bigsoft ? x.bigsoft.descripcion : x.descripcion))}${x.nombreNuevo ? `<small class="bsr-dec">Toma el nombre de Plaza Valencia (antes: ${esc(x.bigsoft ? x.bigsoft.descripcion : '')})</small>` : ''}${asg ? `<small class="bsr-dec">→ Se carga en ${esc(asg.codigo)} · ${esc(asg.descripcion)}</small>` : ''}${reg ? `<small class="bsr-dec">→ Se registra en BigSoft como ${esc(reg.codigo)} · ${esc(reg.descripcion)}</small>` : ''}</td>
+                <td class="izq">${esc(x.nombreNuevo || (x.bigsoft ? x.bigsoft.descripcion : x.descripcion))}${x.nombreNuevo ? `<small class="bsr-dec">Toma el nombre de ${nombreEmpresaUI()} (antes: ${esc(x.bigsoft ? x.bigsoft.descripcion : '')})</small>` : ''}${asg ? `<small class="bsr-dec">→ Se carga en ${esc(asg.codigo)} · ${esc(asg.descripcion)}</small>` : ''}${reg ? `<small class="bsr-dec">→ Se registra en BigSoft como ${esc(reg.codigo)} · ${esc(reg.descripcion)}</small>` : ''}</td>
                 <td>${dos(x.detal, x.nuevoDetal)}</td><td>${dos(x.mayor, x.nuevoMayor)}</td><td>${dos(x.costo, x.nuevoCosto)}</td>
                 <td>${bspF(x.actualDetal, 4)}</td><td>${x.detalBs != null ? bspF(x.detalBs) : '—'}</td>
                 <td class="izq"><span class="chip ${asg || reg ? 'st-info' : e[1]}">${asg ? 'Asignado' : reg ? 'Se registra' : e[0]}</span></td>
@@ -24250,7 +24461,9 @@ Reglas:
     }
     function rptResultadoHTML() {
         const c = rpt.corrida;
-        if (!c) return `<div class="nota">La PC de cada tienda saca el reporte de su BigSoft en ese momento (solo lee, no cambia nada) y aquí se descarga en Excel. La PC debe estar encendida, con internet y con el avisador de Plaza Valencia abierto (el icono junto al reloj). Tarda unos segundos por tienda.</div>`;
+        if (!c) return CF_SOLO
+            ? `<div class="nota">La PC de cada tienda saca el reporte de su sistema de caja en ese momento (solo lee, no cambia nada) y aquí se descarga en Excel. La PC debe estar encendida, con internet y con el conector de caja abierto (el icono junto al reloj). Tarda unos segundos por tienda.</div>`
+            : `<div class="nota">La PC de cada tienda saca el reporte de su BigSoft en ese momento (solo lee, no cambia nada) y aquí se descarga en Excel. La PC debe estar encendida, con internet y con el avisador de Plaza Valencia abierto (el icono junto al reloj). Tarda unos segundos por tienda.</div>`;
         const titulo = `${RPT_TIPOS[c.reporte][0]}${c.desde ? ` del ${fechaBonita(c.desde)} al ${fechaBonita(c.hasta)}` : ''}`;
         let h = `<h3 class="per-sub">${esc(titulo)}</h3><div class="rpt-estados" id="rptEstados">${rptEstadosHTML(c)}</div>`;
         const listos = c.tiendas.filter(t => c.est[t].paso === 'listo'), fallas = c.tiendas.filter(t => c.est[t].paso === 'error');
@@ -24751,9 +24964,11 @@ Reglas:
         const logoUrl = (iconEl && iconEl.href) || ('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(plazaLogoSvg));
         // Marca de agua (estilo carnet: varios logos en gris con relieve, rotación, tamaño y transparencia asimétricos en las 4 zonas exteriores)
         const HAB_MARCA_CARTA = [[8, 25, 42, -16, 0.085], [202, 28, 38, 14, 0.095], [16, 126, 40, 13, 0.085], [198, 120, 46, -11, 0.08]];
-        const marcaCartaHtml = tam === 'carta'
+        // (30/11) Empresa cliente: su propio logo (si lo subió en Mi empresa) o ninguno; nunca el de Plaza Valencia
+        const logoCliente = CF_SOLO && typeof LOGO_ACTUAL_CF === 'string' && LOGO_ACTUAL_CF.startsWith('<img') ? (/src="([^"]+)"/.exec(LOGO_ACTUAL_CF) || [])[1] || '' : '';
+        const marcaCartaHtml = tam === 'carta' && (!CF_SOLO || logoCliente)
             ? '<div class="hab-marca-agua">' + HAB_MARCA_CARTA.map(([x, y, tm, giro, op]) =>
-                `<img src="${logoUrl}" alt="" style="width:${tm}mm;height:${tm}mm;left:${x}mm;top:${y}mm;transform:rotate(${giro}deg);opacity:${op}">`).join('') + '</div>'
+                `<img src="${CF_SOLO ? logoCliente : logoUrl}" alt="" style="width:${tm}mm;height:${tm}mm;left:${x}mm;top:${y}mm;transform:rotate(${giro}deg);opacity:${op}">`).join('') + '</div>'
             : '';
         const expandidos = [];
         (items || []).forEach(it => {
@@ -24763,6 +24978,7 @@ Reglas:
         if (!expandidos.length) return '';
 
         const logoSvg = ofe => {
+            if (CF_SOLO) return logoCliente ? `<img class="logo" src="${logoCliente}" alt="" style="object-fit:contain">` : '';
             const p1 = isColor ? (ofe ? '#ffffff' : '#FF4000') : '#ffffff';
             const p2 = isColor ? (ofe ? '#dcfce7' : '#44AC00') : '#cbd5e1';
             const p3 = isColor ? (ofe ? '#fef08a' : '#F7931E') : '#94a3b8';
@@ -24811,7 +25027,7 @@ Reglas:
                     </div>${footHtml}</div>`;
             }
             if ((tam === 'est' || tam === 'gra4') && (ofeValida || mayTxt)) {
-                const kicker = ofeValida ? (tam === 'est' ? 'OFERTA' : 'PRECIO ESPECIAL') : 'PLAZA VALENCIA';
+                const kicker = ofeValida ? (tam === 'est' ? 'OFERTA' : 'PRECIO ESPECIAL') : nombreEmpresaUI().toUpperCase();
                 return `<div class="tag ${tagCls} ${clsAll}">
                     <div class="tag-top"><div class="tag-top-left">${logoSvg(ofeValida)}<span class="tag-kicker">${kicker}</span></div>${badge}</div>
                     <div class="tag-prod">${prod}</div>
@@ -24822,7 +25038,7 @@ Reglas:
                     </div>${footHtml}</div>`;
             }
             if ((tam === 'gra_mc' || tam === 'carta') && (ofeValida || mayTxt)) {
-                const kicker = ofeValida ? '¡OFERTA IMPERDIBLE!' : 'PLAZA VALENCIA · GRAN FORMATO';
+                const kicker = ofeValida ? '¡OFERTA IMPERDIBLE!' : nombreEmpresaUI().toUpperCase() + ' · GRAN FORMATO';
                 return `<div class="tag ${tagCls} ${clsAll}">
                     <div class="tag-top"><div class="tag-top-left">${logoSvg(ofeValida)}<span class="tag-kicker">${kicker}</span></div>${badge}</div>
                     ${marcaCartaHtml}
@@ -24832,7 +25048,7 @@ Reglas:
                         <div class="anchor">${ofeValida ? `${antesTxt ? `<div class="antes">Antes ${tachadoHtml(antesTxt)}</div>` : ''}<div class="save">${ahorraTxt}</div>` : ''}${mayBoxHtml}</div>
                     </div>${footHtml}</div>`;
             }
-            const kicker = (tam === 'gra_mc' || tam === 'carta') ? 'PLAZA VALENCIA · GRAN FORMATO' : 'PLAZA VALENCIA';
+            const kicker = (tam === 'gra_mc' || tam === 'carta') ? nombreEmpresaUI().toUpperCase() + ' · GRAN FORMATO' : nombreEmpresaUI().toUpperCase();
             return `<div class="tag ${tagCls} ${clsAll}">
                 <div class="tag-top"><div class="tag-top-left">${logoSvg(false)}<span class="tag-kicker">${kicker}</span></div>${badge}</div>
                 ${marcaCartaHtml}
@@ -25294,7 +25510,7 @@ Reglas:
     // Lo decidido para un renglón (o null)
     function bsrDecision(l) {
         const a = bsr.arr, k = l.clave;
-        if (a.omitir[k]) return { tipo: 'omitir', texto: 'No se ingresa (queda anotado en Plaza Valencia)' };
+        if (a.omitir[k]) return { tipo: 'omitir', texto: 'No se ingresa (queda anotado en ' + nombreEmpresaUI() + ')' };
         if (a.registrar[k]) return { tipo: 'registrar', texto: `Se registra en BigSoft como ${a.registrar[k].codigo} · ${a.registrar[k].descripcion}` };
         if (a.asignar[k]) return { tipo: 'asignar', texto: `Entra como ${a.asignar[k].codigo} · ${a.asignar[k].descripcion}` };
         if (a.nombres[k]) return { tipo: 'nombre', texto: a.nombres[k].accion === 'PONER' ? `En BigSoft ${l.codigo} pasa a llamarse ${String(l.descripcionNota).toUpperCase()}` : 'Es el mismo producto: se deja el nombre de BigSoft' };
@@ -25339,7 +25555,7 @@ Reglas:
                 <div><label for="bsrRDet">Precio detal $</label><input type="text" inputmode="decimal" id="bsrRDet" value="${esc(ya.detal != null ? n3(ya.detal) : n3(l.detal))}"></div>
                 <div><label for="bsrRMay">Precio mayor $ (opcional)</label><input type="text" inputmode="decimal" id="bsrRMay" value="${esc(ya.mayor != null ? n3(ya.mayor) : n3(l.mayor))}"></div>
             </div>
-            <div class="nota" style="margin-top:0">Precios en dólares como en Plaza Valencia${li.tasa ? `: BigSoft les quita su ${fmt(li.tasa.descuento)} % por pago en divisas y calcula los bolívares con su tasa (${fmt(li.tasa.precios)})` : ''}. Lo demás de la ficha se copia de un producto de la misma categoría y unidad. Existencia en 0: entra con la nota.</div>
+            <div class="nota" style="margin-top:0">Precios en dólares como en ${nombreEmpresaUI()}${li.tasa ? `: BigSoft les quita su ${fmt(li.tasa.descuento)} % por pago en divisas y calcula los bolívares con su tasa (${fmt(li.tasa.precios)})` : ''}. Lo demás de la ficha se copia de un producto de la misma categoría y unidad. Existencia en 0: entra con la nota.</div>
             <div class="login-error" id="bsrRErr"></div>
             <div class="req-acciones" style="margin-bottom:0"><button type="button" class="btn-ghost" onclick="bsr.registrando=null;bsrPintar()">Cancelar</button><button type="button" class="btn-primary" onclick="bsrRegistrarListo('${esc(l.clave)}')">Usar esta ficha</button></div></div>`;
     }
@@ -25360,7 +25576,7 @@ Reglas:
     function bsrBotones(l) {
         const k = esc(l.clave), b = (txt, fn, cls) => `<button type="button" class="btn-ghost btn-mini${cls ? ' ' + cls : ''}" onclick="${fn}">${txt}</button>`;
         if (bsrDecision(l)) return b('Deshacer', `bsrDeshacer('${k}')`);
-        if (l.estado === 'NOMBRE') return b('Poner nombre de Plaza Valencia', `bsrNombre('${k}','PONER')`) + b('Es el mismo', `bsrNombre('${k}','MISMO')`) + b('Es otro: elegir', `bsrElegir('${k}')`);
+        if (l.estado === 'NOMBRE') return b('Poner nombre de ' + nombreEmpresaUI(), `bsrNombre('${k}','PONER')`) + b('Es el mismo', `bsrNombre('${k}','MISMO')`) + b('Es otro: elegir', `bsrElegir('${k}')`);
         if (l.estado === 'NOEXISTE' || l.estado === 'SINCODIGO') return b('Elegir de BigSoft', `bsrElegir('${k}')`) + b('Registrar nuevo', `bsrRegistrar('${k}')`) + b('No ingresar', `bsrOmitir('${k}')`, 'bsr-no');
         if (l.estado === 'DEPENDE' || l.estado === 'SERIAL') return b('Elegir otro', `bsrElegir('${k}')`) + b('No ingresar', `bsrOmitir('${k}')`, 'bsr-no');
         return b('Cambiar producto', `bsrElegir('${k}')`) + b('No ingresar', `bsrOmitir('${k}')`, 'bsr-no');
@@ -25385,7 +25601,7 @@ Reglas:
         if (bsr.paso === 'revisando') cuerpo = bsrEsperaHTML('Revisando la nota en el BigSoft de la tienda...') + `<div class="req-acciones" style="justify-content:flex-end;margin-bottom:0">${cerrar}</div>`;
         else if (bsr.paso === 'ingresando') cuerpo = bsrEsperaHTML('Ingresando la nota en el BigSoft de la tienda...') + `<div class="nota" style="text-align:center">Puede cerrar esta ventana: la PC de la tienda la termina igual y la nota queda marcada "Ingresada en tienda".</div><div class="req-acciones" style="justify-content:flex-end;margin-bottom:0">${cerrar}</div>`;
         else if (bsr.paso === 'error') cuerpo = `<div class="banner error" style="display:block">${esc(bsr.error)}</div><div class="req-acciones" style="justify-content:flex-end;margin-bottom:0">${cerrar}<button type="button" class="btn-primary" onclick="bsrAbrir('${esc(bsr.numero)}')">Intentar de nuevo</button></div>`;
-        else if (bsr.paso === 'ya') cuerpo = `<div class="banner ok" style="display:block">Esta nota ya está en el BigSoft de la tienda (operación ${esc(bsr.res.yaIngresada)}${bsr.res.quien ? ', ' + esc(bsr.res.quien) : ''}). Quedó marcada en Plaza Valencia en la próxima revisión del avisador.</div><div class="req-acciones" style="justify-content:flex-end;margin-bottom:0">${cerrar}</div>`;
+        else if (bsr.paso === 'ya') cuerpo = `<div class="banner ok" style="display:block">Esta nota ya está en el BigSoft de la tienda (operación ${esc(bsr.res.yaIngresada)}${bsr.res.quien ? ', ' + esc(bsr.res.quien) : ''}). Quedó marcada en ${nombreEmpresaUI()} en la próxima revisión del avisador.</div><div class="req-acciones" style="justify-content:flex-end;margin-bottom:0">${cerrar}</div>`;
         else if (bsr.paso === 'listo') {
             const r = bsr.final || {};
             cuerpo = `<div class="banner ok" style="display:block">✓ ${r.yaEstaba ? `La nota ya estaba en BigSoft (operación ${esc(r.doc)}): quedó marcada como ingresada.` : `Nota ingresada en el BigSoft de ${esc(bsr.local || 'la tienda')}: operación ${esc(r.doc)}, ${r.ingresados} producto(s), usuario ${esc(r.usuario)}.`}</div>
@@ -26483,7 +26699,7 @@ Reglas:
 
     // ---------- Pantalla ----------
     async function pagIniciar() {
-        const bPm = document.getElementById('pagBtnPmCorreo'); if (bPm) bPm.classList.toggle('hidden', !esPrincipal);
+        const bPm = document.getElementById('pagBtnPmCorreo'); if (bPm) bPm.classList.toggle('hidden', !esPrincipal || !modoDev());   // (30/11) clientes: solo en modo desarrollador
         if (!pagIniciado) {
             pagIniciado = true;
             if (!pagCuentasListas) document.getElementById('pagDKpis').innerHTML = cargandoHTML('Cargando cuentas...');
@@ -27836,7 +28052,7 @@ Reglas:
             .then(l => (TASAS_BCV = l.filter(x => Number(x.promedio) > 0 && /^\d{4}-\d{2}-\d{2}/.test(x.fecha))
                                      .map(x => [x.fecha.slice(0, 10), Number(x.promedio)]).sort((a, b) => a[0].localeCompare(b[0]))))
             // (20/11) La del servidor nuevo, leída de la página del BCV: sale allí antes que en DolarApi (p. ej. la del martes el viernes)
-            .then(l => fetch('https://plaza-software.jdsistemas.workers.dev/tasa', { cache: 'no-store' }).then(r => r.json()).then(t => {
+            .then(l => fetch(CF_SERVIDOR + '/tasa', { cache: 'no-store' }).then(r => r.json()).then(t => {
                 if (t && t.ok && Number(t.tasa) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.fecha) && (!l.length || t.fecha > l[l.length - 1][0])) l.push([t.fecha, Number(t.tasa)]);
                 return l;
             }).catch(() => l))
@@ -27879,7 +28095,10 @@ Reglas:
     }
     const efeYaRecibido = f => (f.bs > 0 && f.bsOk) || (f.usd > 0 && f.usdOk);
 
+    // (30/11) Mientras una fila marcada hace su animación de salida, lo que llegue del servidor espera a que termine
+    let efeAnimando = 0, efeRepintarLuego = false;
     function efeRenderResumen() {
+        if (efeAnimando) { efeRepintarLuego = true; return; }
         efePintarRespFlujo();
         const t = efeTotales(efeDatos.filas);
         const kpi = (titulo, valor, sub, cls) => `<div class="kpi ${cls || ''}"><div class="k-label">${titulo}</div><div class="k-value">${valor}</div>${sub ? `<div class="k-label">${sub}</div>` : ''}</div>`;
@@ -27923,10 +28142,51 @@ Reglas:
             '</tbody></table>' : '<div class="empty">Nada pendiente.</div>';
     }
 
-    async function efeMarcar(fila, moneda, valor) {
-        if (!valor && !confirm('¿Desmarcar? El monto volverá a "por llegar" y saldrá del disponible.')) { efeModo(efeModoActual); return; }
-        // Al instante en pantalla; se guarda por detrás. Si la hoja lo rechaza, se deshace.
+    const efeEspera = ms => new Promise(r => setTimeout(r, ms));
+    async function efeMarcar(fila, moneda, valor, el, conClave) {
         const f = efeDatos.filas.find(x => x.fila === fila);
+        // (30/11) Desmarcar pide motivo y clave de administrador (la ventana de Modificar/Eliminar)
+        if (!valor && !conClave) {
+            efeModo(efeModoActual);   // el interruptor vuelve a como estaba hasta que se confirme
+            if (!f) return;
+            const et = moneda === 'usd' ? '$' : 'Bs', monto = moneda === 'usd' ? fmtUsd(f.usd) : fmtBs(f.bs);
+            efeAbrirModal({ tipo: 'desmarcar', f, moneda }, `Desmarcar ${et} recibidos`,
+                `${f.tienda || 'Ingreso manual'} · ${f.turno} · ${f.cajero} (${fechaBonita(f.fecha)})\n${monto} volverá a "Por llegar" y saldrá del disponible.`, false);
+            document.getElementById('efeMBtn').textContent = 'Desmarcar';
+            return;
+        }
+        // Al instante en pantalla; se guarda por detrás. Si la hoja lo rechaza, se deshace.
+        // (30/11) Al marcar en "Por llegar": la fila se pone verde con "Recibido", espera un momento y se va suave.
+        // Antes se iba de golpe y parecía que no se había hecho (y se volvía a marcar).
+        // Solo cuando la fila SALE de "Por llegar": si tiene Bs y $ y falta la otra moneda, se marca sin animación.
+        const seVa = valor && f && (moneda === 'usd' ? !(f.bs > 0 && !f.bsOk) && !(efeSinEnvio(f) && !f.bsOk) : !(f.usd > 0 && !f.usdOk));
+        const tr = seVa && el && el.closest ? el.closest('tr') : null;
+        if (tr) {
+            tr.classList.add('efe-llego');
+            const celda = el.closest('td');
+            if (celda && !celda.querySelector('.efe-llego-tag')) celda.insertAdjacentHTML('beforeend', '<span class="efe-llego-tag">Recibido</span>');
+        }
+        const guardado = efeMarcarGuardar(f, fila, moneda, valor, conClave);
+        if (tr) {
+            efeAnimando++;
+            try {
+                await efeEspera(900);
+                if (tr.isConnected) { tr.classList.add('efe-saliendo'); await efeEspera(350); }
+            } finally { efeAnimando--; }
+            if (efeAnimando) { efeRepintarLuego = true; }   // otra fila sigue en su animación: se pinta cuando termine la última
+        }
+        if (!efeAnimando) { efeRepintarLuego = false; efeModo(efeModoActual); }
+        const ok = await guardado;
+        if (!ok) return;
+        // Por si fue sin querer: el aviso trae "Deshacer"
+        mostrarBanner(valor ? 'Marcado como recibido.' : 'Desmarcado: volvió a "Por llegar".', 'ok');
+        const b = document.getElementById('banner');
+        if (b) { const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'btn-ghost btn-mini'; bt.style.marginLeft = '.5rem';
+            bt.textContent = 'Deshacer'; bt.onclick = () => { bt.remove(); efeMarcarGuardar(f, fila, moneda, !valor).then(r => { efeModo(efeModoActual); if (r) mostrarBanner('Listo, se deshizo.', 'ok'); }); };
+            b.appendChild(bt); }
+    }
+    // Cambia en pantalla y lo guarda; si el servidor no lo acepta, lo devuelve como estaba. Responde true/false.
+    async function efeMarcarGuardar(f, fila, moneda, valor, extra) {
         const poner = v => { if (f) { if (moneda === 'usd') f.usdOk = v; else f.bsOk = v; } };
         // La firma se ve al instante (quién y cuándo); Google la guarda en la columna "Recibido por"
         const firmaAntes = f ? f.recibidoPor : '';
@@ -27935,14 +28195,14 @@ Reglas:
             if (valor) resto.push(`${et}: ${nombreUsuario} · ${fechaLocalHoy()} ${p(d.getHours())}:${p(d.getMinutes())}`);
             f.recibidoPor = resto.sort().join(' | '); }
         poner(valor);
-        efeModo(efeModoActual);
         try {
-            await llamarApi({ action: 'efe_marcar', fila, id: f && f.id, moneda, valor });
-            mostrarBanner(valor ? 'Marcado como recibido.' : 'Desmarcado.', 'ok');
+            await llamarApi(Object.assign({ action: 'efe_marcar', fila, id: f && f.id, moneda, valor }, extra || {}));
+            return true;
         } catch (e) {
             poner(!valor); if (f) f.recibidoPor = firmaAntes;
             efeModo(efeModoActual);
-            mostrarBanner('No se pudo marcar (se deshizo): ' + e.message, 'error');
+            mostrarBanner('No se pudo ' + (valor ? 'marcar' : 'desmarcar') + ' (se deshizo): ' + e.message, 'error');
+            return false;
         }
     }
     // Las acciones que cambian el efectivo ya traen los datos actualizados: se dibujan sin pedirlos otra vez
@@ -28005,6 +28265,9 @@ Reglas:
         const punto = (f, mon) => {
             const [cls, txt] = f.tipo === 'EGRESO' ? ['egr', 'Egreso (gasto de oficina)'] : f.tipo === 'TRASPASO' ? ['caja', 'A caja chica'] : f.tipo === 'EXTERNO' ? ['ok', 'Dinero externo']
                              : (mon === 'usd' ? f.usdOk : f.bsOk) ? ['ok', 'Recibido'] : ['pend', 'Por llegar (se marca en "Por llegar")'];
+            // (30/11) Un envío recibido se puede desmarcar desde aquí (por si se marcó sin querer): vuelve a "Por llegar"
+            if (f.tipo === 'INGRESO' && cls === 'ok' && !f.eliminado && !f.pendiente)
+                return `<button type="button" class="efe-punto ok" title="Recibido · clic para desmarcar (vuelve a Por llegar; pide clave de administrador)" aria-label="Desmarcar recibido" onclick="efeMarcar(${f.fila}, '${mon}', false)"></button>`;
             return `<i class="efe-punto ${cls}" title="${txt}"></i>`;
         };
         const turnoCorto = t => /^ma/i.test(t || '') ? 'M' : /^ta/i.test(t || '') ? 'T' : esc(t || '');
@@ -28075,7 +28338,7 @@ Reglas:
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && efeModalAccion) efeCerrarModal(); });
 
-    const EFE_ELIM_NOTA = '\nNo se borra: queda en el historial como "Eliminado" (con quién, cuándo y el motivo) y se avisa al grupo de Telegram "Administración Plaza Valencia".';
+    const EFE_ELIM_NOTA = '\nNo se borra: queda en el historial como "Eliminado" (con quién, cuándo y el motivo) y se avisa al grupo de Telegram "Administración".';
     function efeEliminar(fila) {
         const f = efeDatos.filas.find(x => x.fila === fila);
         if (!f) return;
@@ -28102,7 +28365,7 @@ Reglas:
             `${m.concepto} · ${fmtCaja(m.moneda, m.monto)} (${fechaBonita(m.fecha)})\n` +
             (recarga ? 'Deja de contar y el monto saldrá del saldo de la caja chica.' : 'Deja de contar y el monto volverá al saldo de la caja chica.') +
             (m.comprobante ? '\nLa foto se queda en Drive.' : '') +
-            '\nNo se borra: queda en la caja chica como "Eliminado" (con quién, cuándo y el motivo) y se avisa al grupo de Telegram "Administración Plaza Valencia".', false);
+            '\nNo se borra: queda en la caja chica como "Eliminado" (con quién, cuándo y el motivo) y se avisa al grupo de Telegram "Administración".', false);
     }
 
     function efeAbrirModificar(fila) {
@@ -28127,6 +28390,12 @@ Reglas:
         err.textContent = '';
         if (!motivo) { err.textContent = 'Escriba el motivo.'; return; }
         const f = a.f;
+        if (a.tipo === 'desmarcar') {
+            if (!claveAdm) { err.textContent = 'Escriba la clave de administrador.'; document.getElementById('efeMClave').focus(); return; }
+            efeCerrarModal();
+            efeMarcar(f.fila, a.moneda, false, null, { motivo, claveAdmin: claveAdm });
+            return;
+        }
         let payload;
         if (a.tipo === 'eliminar') {
             payload = { action: 'efe_eliminar', fila: f.fila, id: f.id, bs: f.bs, usd: f.usd, concepto: f.turno };
@@ -28558,7 +28827,7 @@ Reglas:
     }
     // Recibido / por llegar con interruptor
     const efeSwRecibido = (f, mon) => { const ok = mon === 'usd' ? f.usdOk : f.bsOk;
-        return `<label class="interruptor interruptor-solo" title="${ok ? 'Recibido · apagar si todavía no llegó' : 'Por llegar · encender cuando llegue'}"><input type="checkbox" ${ok ? 'checked' : ''} onchange="efeMarcar(${f.fila}, '${mon}', this.checked)"><span class="sw-pista"></span></label>`; };
+        return `<label class="interruptor interruptor-solo" title="${ok ? 'Recibido · apagar si todavía no llegó' : 'Por llegar · encender cuando llegue'}"><input type="checkbox" ${ok ? 'checked' : ''} onchange="efeMarcar(${f.fila}, '${mon}', this.checked, this)"><span class="sw-pista"></span></label>`; };
     function efeEstadoVerif(f) {
         if (f.tipo !== 'EGRESO' || f.pendiente) return '';
         return efeSwVerif(efeSinVerificar(f) ? '' : f.verificado, `efeVerificarEgreso(${f.fila})`, `efeDesverificar('flujo', ${f.fila})`);
@@ -28736,11 +29005,19 @@ Reglas:
     }
 
     // =============================================================================================
-    //  (22/11) MULTI-DEPÓSITO Y TRASPASOS ENTRE SUCURSALES (JD Solution)
+    //  (22/11) MULTI-DEPÓSITO Y TRASPASOS ENTRE SUCURSALES (Vertical Tech)
     // =============================================================================================
     let mdData = null, mdTab = 'traspasos', mdCargando = false, mdError = '', mdBusca = '', mdSedeK = '';
     let mdTrItems = [], mdAjItems = [];
+    // (30/11) Almacén de trabajo elegido por el administrador en esta pestaña ('' = sin elegir, '*' = todas)
+    function mdActivaLeer() { try { return sessionStorage.getItem('md_activa_' + CF_EMPRESA) || ''; } catch (e) { return ''; } }
+    function mdElegirAlmacen(s) {
+        try { if (s) sessionStorage.setItem('md_activa_' + CF_EMPRESA, s); else sessionStorage.removeItem('md_activa_' + CF_EMPRESA); } catch (e) {}
+        mdSedeK = s && s !== '*' ? s : '';
+        if (s) mdCargar(); else mdPintar();
+    }
     function mdIniciar() {
+        const a = mdActivaLeer(); if (a && a !== '*') mdSedeK = a;
         mdPintar();
         mdCargar();
         if (typeof almDatos === 'undefined' || !almDatos) { try { almCargar(); } catch (e) {} }
@@ -28770,10 +29047,22 @@ Reglas:
         const el = document.getElementById('mdContenido');
         if (!el || vistaActual !== 'multideposito') return;
         const sedes = (mdData && mdData.sedes && mdData.sedes.length) ? mdData.sedes : TIENDAS_ORDEN.map(t => t.nombre);
-        const miSede = (mdData && mdData.sedeUsuario) || '';
+        // (30/11) Almacén de trabajo: el usuario con sede (Claves y permisos) queda fijo en la suya; el administrador lo elige
+        // con botones grandes (una vez por pestaña) y puede cambiarlo. "*" = ver todas las sedes.
+        const fija = (mdData && mdData.sedeUsuario) || '';
+        const activa = fija || mdActivaLeer();
+        if (!fija && !activa && sedes.length > 1 && mdData) {
+            el.innerHTML = `<div class="cmp-pago-preg">¿En qué almacén va a trabajar?</div>
+                <div class="cmp-pago-op" style="flex-wrap:wrap">${sedes.map(s => `<button type="button" class="cmp-pago-btn" data-sede="${esc(s)}" onclick="mdElegirAlmacen(this.dataset.sede)"><b>${esc(s)}</b><span>Almacén de ${esc(s)}</span></button>`).join('')}
+                <button type="button" class="cmp-pago-btn" onclick="mdElegirAlmacen('*')"><b>Todas las sedes</b><span>Ver y mover el stock de todas</span></button></div>`;
+            return;
+        }
+        const miSede = fija || (activa !== '*' ? activa : '');
         const trs = (mdData && mdData.traspasos) || [];
         const enTransito = trs.filter(x => x.estado === 'en_transito').length;
-        const avisoSede = miSede ? `<div class="nota" style="margin:.25rem 0 .75rem">Sede asignada: <b>${esc(miSede)}</b> · Solo puede despachar desde esta sede y confirmar recepciones destinadas a esta sede.</div>` : '';
+        const avisoSede = fija ? `<div class="nota" style="margin:.25rem 0 .75rem">Sede asignada: <b>${esc(fija)}</b> · Solo puede despachar desde esta sede y confirmar recepciones destinadas a esta sede.</div>`
+            : `<div class="nota" style="margin:.25rem 0 .75rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">${miSede ? `Almacén de trabajo: <b>${esc(miSede)}</b>` : 'Viendo <b>todas las sedes</b>'}
+                <button type="button" class="btn-ghost btn-mini" onclick="mdElegirAlmacen('')">Cambiar almacén</button></div>`;
         const tabs = `<div class="modo-tabs" role="tablist">
             <button type="button" class="tab${mdTab === 'traspasos' ? ' active' : ''}" onclick="mdTab='traspasos';mdPintar()">Traspasos${enTransito ? ` <span class="chip st-amar" style="margin-left:4px">${enTransito}</span>` : ''}</button>
             <button type="button" class="tab${mdTab === 'stock' ? ' active' : ''}" onclick="mdTab='stock';mdPintar()">Stock por sede</button>
@@ -28991,11 +29280,16 @@ Reglas:
         const htmlCab = esImg ? `<img class="logo-ccpv" src="${logoData}" alt="" style="object-fit:contain;border-radius:6px">` : LOGO_JD_SVG.replace('<svg ', '<svg class="logo-ccpv" ');
         const logoCab = document.querySelector('.header-title .logo-ccpv');
         if (logoCab) logoCab.outerHTML = htmlCab;
-        const fav = document.querySelector('link[rel="icon"]');
-        if (fav) fav.href = esImg ? logoData : ('data:image/svg+xml,' + encodeURIComponent(LOGO_JD_SVG));
+        ponerIconosCF(esImg ? logoData : ('data:image/svg+xml,' + encodeURIComponent(LOGO_JD_SVG)));
         if (typeof LOGO_ACTUAL_CF !== 'undefined') LOGO_ACTUAL_CF = esImg ? `<img src="${logoData}" alt="" style="width:28px;height:28px;object-fit:contain;border-radius:5px">` : LOGO_JD_SVG;
     }
     let LOGO_ACTUAL_CF = LOGO_JD_SVG;
+    // (30/11) Empresa cliente: TODOS los iconos de la página (pestaña y "agregar a inicio") con su logo o el de Vertical Tech.
+    // La página trae más de uno (el original de Plaza Valencia y el de la app): cambiar solo el primero dejaba el de Plaza en la pestaña.
+    function ponerIconosCF(url) {
+        if (!CF_SOLO || !url) return;
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = url; if (l.type) l.type = /^data:image\/svg/.test(url) ? 'image/svg+xml' : ''; l.removeAttribute('sizes'); });
+    }
     function miEmpPintar(destino) {
         const dlg = document.getElementById('miEmpDlg');
         const box = destino || (dlg && !dlg.classList.contains('hidden') ? document.getElementById('miEmpDlgCaja') : document.getElementById('admMiEmpresa'));
@@ -29064,7 +29358,10 @@ Reglas:
         if (tk || gr) { empresa.telegram = {}; if (tk) empresa.telegram.token = tk; if (gr) empresa.telegram.grupos = { general: gr }; }
         btn.disabled = true; msj.textContent = 'Guardando...';
         try {
-            const r = await llamarApi({ action: 'cfg_guardar', claveAdmin: admClave || clave, empresa });
+            // (30/11) "datosEmpresa": el campo "empresa" es el identificador de la empresa (chocaba y daba "Falta la empresa")
+            // (30/11) "admClave" es la casilla de Claves y permisos (no una variable): se usa su texto si tiene, si no la clave de la sesión
+            const cAdm = ((document.getElementById('admClave') || {}).value || '').trim() || clave;
+            const r = await llamarApi({ action: 'cfg_guardar', claveAdmin: cAdm, datosEmpresa: empresa });
             miEmpLogoB64 = null;
             if (r.empresa) aplicarEmpresaCF(r.empresa);
             msj.textContent = 'Configuración guardada.';
@@ -29134,6 +29431,8 @@ Reglas:
                 lista.forEach(x => { CMP_SIGLA[x.nombre] = x.cod; });
                 const sel = document.getElementById('fTienda');
                 if (sel) sel.innerHTML = '<option value="">Todas</option>' + lista.map(x => `<option value="${esc(x.nombre)}">${esc(x.nombre)}</option>`).join('');
+                const ord = document.getElementById('ventasOrdenTiendas');   // (30/11) el subtítulo del gráfico con las sedes de la empresa
+                if (ord) ord.textContent = 'Orden fijo de las barras en cada día: ' + lista.map(x => x.nombre).join(', ') + '.';
                 if (typeof cie === 'object' && cie && !lista.some(x => x.nombre === cie.local)) cie.local = lista[0].nombre;
             }
         }
@@ -29146,11 +29445,11 @@ Reglas:
         const slugEl = document.getElementById('loginEmpSlug');
         if (slugEl) slugEl.textContent = CF_EMPRESA;
         if (CF_SOLO) {
-            // Identidad JD Solution para empresas cliente (nunca logo ni marcas de Plaza Valencia)
+            // Identidad Vertical Tech para empresas cliente (nunca logo ni marcas de Plaza Valencia)
             const logoCab = document.querySelector('.header-title .logo-ccpv');
             if (logoCab) logoCab.outerHTML = LOGO_JD_SVG.replace('<svg ', '<svg class="logo-ccpv" ');
-            const fav = document.querySelector('link[rel="icon"]');
-            if (fav) fav.href = 'data:image/svg+xml,' + encodeURIComponent(LOGO_JD_SVG);
+            ponerIconosCF('data:image/svg+xml,' + encodeURIComponent(LOGO_JD_SVG));
+            setTimeout(() => { modoDevAplicar(); modoDevPedir(); }, 0);   // (30/11) Tiempos y Pago móvil por correo: solo desarrollador
             const areaBs = AREAS.find(a => a.id === 'bigsoft');
             if (areaBs) { areaBs.titulo = 'Sistema de caja'; areaBs.desc = 'Integración con el sistema POS de cada tienda: cierres de caja, precios, reportes, notas por ingresar y listas de la ficha.'; }
             const modReq = MODULOS.find(m => m.id === 'reqcharcu');

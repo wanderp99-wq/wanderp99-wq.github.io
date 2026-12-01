@@ -67,6 +67,9 @@
         .header-bar h2 { border-bottom: none; margin-bottom: 0; }
         .titulo-logo { display: flex; align-items: center; gap: .6rem; }
         .logo-ccpv { width: 2.6rem; height: 2.6rem; flex: 0 0 auto; }
+        /* (30/11) Envío con desglose de billetes: la casilla abre la ventana */
+        .campo-desglose { cursor: pointer; }
+        .desglose-txt { display: block; color: var(--text-muted); font-size: .8rem; margin-top: 4px; line-height: 1.35; }
         :root { --logo-d: #F2EEE8; }
         :root[data-theme="light"] { --logo-d: #CBC3B5; }
         .btn-theme {
@@ -561,15 +564,16 @@
                     if (x.conClave && (!cfg.clave() || x.usuario !== cfg.usuario())) continue;   // espera a que esa persona entre
                     let r;
                     try {
+                        // (30/11) cfg.empresa: empresa cliente, todo va a su servidor Vertical Tech con el nombre de la empresa
                         const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                                                           body: JSON.stringify(Object.assign({}, x.cuerpo, x.conClave ? { clave: cfg.clave() } : {})) });
+                                                           body: JSON.stringify(Object.assign({}, cfg.empresa ? { empresa: cfg.empresa } : {}, x.cuerpo, x.conClave ? { clave: cfg.clave() } : {})) });
                         r = JSON.parse(await resp.text());
                     } catch (e) {
                         if (await sinInternet()) break;   // sigue sin internet: se intenta más tarde, en el mismo orden
                         x.intentos++; if (x.intentos >= 5) { x.estado = 'error'; x.error = 'Google no respondió después de varios intentos.'; }
                         await poner(x); break;
                     }
-                    if (r && (r.ok === true || r.resultado === 'exito')) {
+                    if (r && r.resultado !== 'error' && !r.noAqui && (r.ok === true || r.resultado === 'exito')) {
                         await quitar(x.idem); hechos.push(x);
                         try { if (cfg.alEnviar[x.tipo]) cfg.alEnviar[x.tipo](x, r); } catch (e) { console.error(e); }
                     } else if (/todav[ií]a se est[aá] guardando/i.test((r && (r.error || r.detalle)) || '')) break;   // el primer envío sigue en Google: se pregunta otra vez más tarde
@@ -893,6 +897,7 @@
                     <div class="local-nombre" id="localNombre"></div>
                 </div>
                 <button type="button" class="btn-cambiar" onclick="mostrarSelectorLocal()">Cambiar local</button>
+                <button type="button" class="btn-cambiar hidden" id="btnCambiarCaja" onclick="cambiarCajaEquipo()" title="Pide la clave de administrador">Cambiar caja</button>
             </div>
             <div class="local-elegido asis-tarjeta" id="asisTarjeta">
                 <span class="local-icono asis-icono">
@@ -953,15 +958,17 @@
         <div class="grid-3">
             <div class="form-group">
                 <label for="bsRecibi">Recibí para Caja (Bs)</label>
-                <input type="number" step="0.01" min="0" id="bsRecibi" value="0" oninput="calcularEfectivoBs()" required>
+                <input type="number" step="0.01" min="0" id="bsRecibi" placeholder="0,00 Bs" oninput="calcularEfectivoBs()">
             </div>
             <div class="form-group">
                 <label for="bsDeje">Dejé para Caja (Bs)</label>
-                <input type="number" step="0.01" min="0" id="bsDeje" value="0" oninput="calcularEfectivoBs()" required>
+                <input type="number" step="0.01" min="0" id="bsDeje" placeholder="0,00 Bs" oninput="calcularEfectivoBs()">
+                <small class="desglose-txt" id="repartoBsTxt"></small>
             </div>
             <div class="form-group">
-                <label for="bsEnvie">Envié a Oficina (Bs)</label>
-                <input type="number" step="0.01" min="0" id="bsEnvie" value="0" oninput="calcularEfectivoBs()" required>
+                <label for="bsEnvie">Envío (Bs)</label>
+                <input type="number" step="0.01" min="0" id="bsEnvie" placeholder="Toque para contar los billetes" readonly class="campo-desglose" onclick="abrirDesglose('bs')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrirDesglose('bs'); }" oninput="calcularEfectivoBs()">
+                <small class="desglose-txt" id="desgloseBsTxt"></small>
             </div>
         </div>
         <div class="form-group">
@@ -986,7 +993,7 @@
             </div>
             <div class="form-group">
                 <label for="tddPagosExternos">Pagos Externos (Bs)</label>
-                <input type="number" step="0.01" min="0" id="tddPagosExternos" value="0" oninput="calcularTDD()" required>
+                <input type="number" step="0.01" min="0" id="tddPagosExternos" placeholder="0,00 Bs" oninput="calcularTDD()">
             </div>
             <div class="form-group">
                 <label>Comentario Pago Externo</label>
@@ -1006,11 +1013,11 @@
         <div class="grid-2">
             <div class="form-group">
                 <label for="bioManana">Monto de la Mañana</label>
-                <input type="number" step="0.01" min="0" id="bioManana" value="0" oninput="calcularBiopago()" required>
+                <input type="number" step="0.01" min="0" id="bioManana" placeholder="0,00 Bs" oninput="calcularBiopago()">
             </div>
             <div class="form-group">
                 <label for="bioTarde">Monto total</label>
-                <input type="number" step="0.01" min="0" id="bioTarde" value="0" oninput="calcularBiopago()" required>
+                <input type="number" step="0.01" min="0" id="bioTarde" placeholder="0,00 Bs" oninput="calcularBiopago()">
             </div>
         </div>
         <div class="totals-box">
@@ -1032,15 +1039,17 @@
         <div class="grid-3">
             <div class="form-group">
                 <label for="divRecibi">Recibí para Caja ($)</label>
-                <input type="number" step="0.01" min="0" id="divRecibi" value="0" oninput="calcularDivisas()" required>
+                <input type="number" step="0.01" min="0" id="divRecibi" placeholder="0,00 $" oninput="calcularDivisas()">
             </div>
             <div class="form-group">
                 <label for="divDeje">Dejé para Caja ($)</label>
-                <input type="number" step="0.01" min="0" id="divDeje" value="0" oninput="calcularDivisas()" required>
+                <input type="number" step="0.01" min="0" id="divDeje" placeholder="0,00 $" oninput="calcularDivisas()">
+                <small class="desglose-txt" id="repartoUsdTxt"></small>
             </div>
             <div class="form-group">
-                <label for="divEnvie">Envié a Oficina ($)</label>
-                <input type="number" step="0.01" min="0" id="divEnvie" value="0" oninput="calcularDivisas()" required>
+                <label for="divEnvie">Envío ($)</label>
+                <input type="number" step="0.01" min="0" id="divEnvie" placeholder="Toque para contar los billetes" readonly class="campo-desglose" onclick="abrirDesglose('usd')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrirDesglose('usd'); }" oninput="calcularDivisas()">
+                <small class="desglose-txt" id="desgloseUsdTxt"></small>
             </div>
         </div>
         <div class="form-group">
@@ -1214,13 +1223,247 @@
             document.body.appendChild(fondo); setTimeout(() => inp.focus(), 50);
         });
     }
+
+    // ==========================================
+    // (30/11) DESGLOSE DEL ENVÍO: al tocar "Envío" se abre una ventana para contar los billetes de cada denominación.
+    // El total pasa a la casilla y el detalle va con la ficha (envioDesglose) y sale en el PDF.
+    // ==========================================
+    // Los billetes salen de Listas de la ficha (panel); mientras llegan, los últimos guardados en el equipo o estos
+    const DESGLOSE_BILLETES = { bs: [500, 200, 100, 50, 20, 10, 5], usd: [100, 50, 20, 10, 5, 2, 1] };
+    function desgloseBilletesUsar(b) {
+        if (!b) return;
+        const limpio = a => Array.isArray(a) ? [...new Set(a.map(Number).filter(n => n > 0))].sort((x, y) => y - x) : [];
+        const bs = limpio(b.bs), usd = limpio(b.usd);
+        if (bs.length) DESGLOSE_BILLETES.bs = bs;
+        if (usd.length) DESGLOSE_BILLETES.usd = usd;
+    }
+    try { desgloseBilletesUsar(JSON.parse(localStorage.getItem('ficha_billetes') || 'null')); } catch (e) {}
+    let desgloseEnvio = (() => { try { return JSON.parse(localStorage.getItem('caja_desglose') || 'null') || { bs: null, usd: null }; } catch (e) { return { bs: null, usd: null }; } })();
+    const desgloseTotal = d => !d ? 0 : Math.round((Object.entries(d.billetes || {}).reduce((s, [b, n]) => s + Number(b) * (Number(n) || 0), 0) + (Number(d.otro) || 0)) * 100) / 100;
+    const desgloseNum = n => Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    function desgloseTexto(d, m) {
+        if (!d) return '';
+        const sim = m === 'bs' ? 'Bs' : '$';
+        const partes = Object.entries(d.billetes || {}).filter(([, n]) => Number(n) > 0).sort((a, b) => b[0] - a[0]).map(([b, n]) => `${n} × ${sim} ${Number(b).toLocaleString('es-VE')}`);
+        if (Number(d.otro) > 0) partes.push(`otro ${sim} ${desgloseNum(d.otro)}`);
+        return partes.join(' · ');
+    }
+    function desglosePintar() {
+        ['bs', 'usd'].forEach(m => {
+            const el = document.getElementById(m === 'bs' ? 'desgloseBsTxt' : 'desgloseUsdTxt');
+            if (el) el.textContent = desgloseEnvio[m] ? desgloseTexto(desgloseEnvio[m], m) : '';
+        });
+    }
+    function desgloseGuardar() { try { localStorage.setItem('caja_desglose', JSON.stringify(desgloseEnvio)); } catch (e) {} desglosePintar(); }
+    // Lo que viaja con la ficha: solo los billetes con cantidad
+    function desgloseParaEnviar() {
+        const uno = m => { const d = desgloseEnvio[m]; if (!d || !desgloseTotal(d)) return null;
+            return { billetes: Object.entries(d.billetes || {}).filter(([, n]) => Number(n) > 0).map(([b, n]) => ({ billete: Number(b), cantidad: Number(n) })).sort((a, b) => b.billete - a.billete),
+                     otro: Number(d.otro) || 0, total: desgloseTotal(d) }; };
+        const bs = uno('bs'), usd = uno('usd');
+        return bs || usd ? { bs, usd } : null;
+    }
+    function abrirDesglose(m) {
+        const sim = m === 'bs' ? 'Bs' : '$', campo = document.getElementById(m === 'bs' ? 'bsEnvie' : 'divEnvie');
+        const act = desgloseEnvio[m] || { billetes: {}, otro: '' };
+        const fondo = document.createElement('div');
+        fondo.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+        const celda = 'padding:5px 6px;vertical-align:middle';
+        fondo.innerHTML = `<form class="mf-caja" style="box-shadow:0 10px 30px var(--shadow);width:min(460px,100%);max-height:92vh;overflow:auto;box-sizing:border-box">
+            <h3 style="margin-top:0">Envío en ${m === 'bs' ? 'bolívares' : 'divisas'}</h3>
+            <p class="selector-sub">Escriba cuántos billetes hay de cada uno.</p>
+            <table style="width:100%;border-collapse:collapse">
+                ${DESGLOSE_BILLETES[m].map(b => `<tr><td style="${celda};white-space:nowrap"><b>${sim} ${b.toLocaleString('es-VE')}</b></td>
+                    <td style="${celda};color:var(--text-muted)">×</td>
+                    <td style="${celda};width:38%"><input type="number" min="0" step="1" inputmode="numeric" data-billete="${b}" value="${act.billetes && act.billetes[b] ? act.billetes[b] : ''}" placeholder="0" style="width:100%;box-sizing:border-box"></td>
+                    <td class="dsg-sub" style="${celda};text-align:right;white-space:nowrap;color:var(--text-muted)"></td></tr>`).join('')}
+                <tr><td colspan="2" style="${celda}">Otro (monedas, billetes sueltos)</td>
+                    <td style="${celda}"><input type="number" min="0" step="0.01" data-otro value="${Number(act.otro) > 0 ? act.otro : ''}" placeholder="0,00" style="width:100%;box-sizing:border-box"></td><td></td></tr>
+            </table>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 4px;font-size:1.15rem;border-top:1px solid var(--border);padding-top:10px">
+                <span>Total del envío</span><b class="dsg-total" style="color:var(--total-value)"></b></div>
+            <div class="asis-acciones"><button type="button" class="btn-gris" data-q="cancelar">Cancelar</button>
+                <button type="submit" class="btn-add" style="margin-top:0">Usar este total</button></div></form>`;
+        const f = fondo.querySelector('form');
+        const leer = () => { const billetes = {}; f.querySelectorAll('[data-billete]').forEach(i => { const n = Math.max(0, Math.floor(Number(i.value) || 0)); if (n) billetes[i.dataset.billete] = n; });
+                             return { billetes, otro: Math.max(0, Number(f.querySelector('[data-otro]').value) || 0) }; };
+        const recalcular = () => {
+            f.querySelectorAll('[data-billete]').forEach(i => { const n = Number(i.value) || 0; i.closest('tr').querySelector('.dsg-sub').textContent = n ? `${sim} ${desgloseNum(n * Number(i.dataset.billete))}` : ''; });
+            f.querySelector('.dsg-total').textContent = `${sim} ${desgloseNum(desgloseTotal(leer()))}`;
+        };
+        f.addEventListener('input', recalcular);
+        const cerrar = () => { fondo.remove(); campo.focus(); };
+        f.querySelector('[data-q="cancelar"]').addEventListener('click', cerrar);
+        fondo.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
+        f.addEventListener('submit', e => {
+            e.preventDefault();
+            const d = leer(), total = desgloseTotal(d);
+            desgloseEnvio[m] = total ? d : null;
+            campo.value = total ? String(total) : '';
+            campo.dispatchEvent(new Event('input', { bubbles: true }));
+            desgloseGuardar();
+            if (typeof guardarBorrador === 'function') guardarBorrador();
+            cerrar();
+        });
+        document.body.appendChild(fondo); recalcular();
+        setTimeout(() => { const i = f.querySelector('[data-billete]'); if (i) i.focus(); }, 50);
+    }
+
+    // ==========================================
+    // (30/11) VARIAS CAJAS POR LOCAL (empresas cliente). Cuántas cajas tiene cada local se configura en el panel
+    // (Listas de la ficha). Cada equipo queda en "Local + Caja N" (con la clave de administrador) y lo que el cajero deja
+    // de fondo puede ir a su misma caja o repartirse entre varias ("Dejé para").
+    // ==========================================
+    function cajasLocal(local) {
+        try { const c = JSON.parse(localStorage.getItem('ficha_cajas_' + CF_EMPRESA) || '{}') || {};
+              return Math.max(1, Math.min(50, parseInt(c[local], 10) || 1)); } catch (e) { return 1; }
+    }
+    function cajaDelEquipo() { try { return parseInt(localStorage.getItem('ficha_caja_' + CF_EMPRESA), 10) || 0; } catch (e) { return 0; } }
+    // La caja de esta ficha: 1 si el local tiene una sola; 0 si tiene varias y este equipo todavía no eligió
+    function cajaActual() { const n = cajasLocal(document.getElementById('tienda').value); if (n <= 1) return 1; const c = cajaDelEquipo(); return c >= 1 && c <= n ? c : 0; }
+    function elegirNumeroCaja(local, n, actual) {
+        return new Promise(fin => {
+            const fondo = document.createElement('div');
+            fondo.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+            fondo.innerHTML = `<div class="mf-caja" style="box-shadow:0 10px 30px var(--shadow);width:min(460px,100%);max-height:92vh;overflow:auto;box-sizing:border-box">
+                <h3 style="margin-top:0">¿Qué caja es este equipo?</h3><p class="selector-sub">${txtCaja(local)} tiene ${n} cajas. Esta PC quedará como la caja que elija.</p>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px">
+                    ${Array.from({ length: n }, (_, i) => `<button type="button" class="local-btn" data-caja="${i + 1}" style="min-height:64px">Caja ${i + 1}${i + 1 === actual ? '<span class="en-curso">Este equipo</span>' : ''}</button>`).join('')}
+                </div>
+                <div class="asis-acciones"><button type="button" class="btn-gris">Cancelar</button></div></div>`;
+            const listo = v => { fondo.remove(); fin(v); };
+            fondo.querySelectorAll('[data-caja]').forEach(b => b.addEventListener('click', () => listo(Number(b.dataset.caja))));
+            fondo.querySelector('.btn-gris').addEventListener('click', () => listo(0));
+            fondo.addEventListener('keydown', e => { if (e.key === 'Escape') listo(0); });
+            document.body.appendChild(fondo);
+        });
+    }
+    const txtCaja = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    // Deja el equipo en una caja del local. clave: la que ya se escribió al asignar el local (si no, se pide aquí)
+    async function asignarCaja(local, clave) {
+        const n = cajasLocal(local);
+        if (n <= 1) return 1;
+        if (!clave) {
+            clave = await pedirClave('Elegir la caja de este equipo', `Escriba la clave de administrador para elegir la caja de ${txtCaja(local)}.`);
+            if (!clave) return 0;
+            try {   // la misma autorización del equipo en el local (revisa la clave)
+                const r = await mfApi({ action: 'marca_equipo_registrar', local, nombre: 'Ficha · ' + local, claveAdmin: clave });
+                const eq = mfEquipos(); eq[local] = r.token; localStorage.setItem(MF_LLAVE, JSON.stringify(eq));
+            } catch (e) { alert(e.sinRespuesta ? 'Hace falta internet para elegir la caja.' : e.message); return 0; }
+        }
+        const c = await elegirNumeroCaja(local, n, cajaDelEquipo());
+        if (!c) return 0;
+        try { localStorage.setItem('ficha_caja_' + CF_EMPRESA, String(c)); } catch (e) {}
+        if (repartoDeje) { repartoDeje = null; repartoGuardar(); }   // el reparto era de la caja anterior
+        cajaPintarEncabezado(); repartoPintar();
+        return c;
+    }
+    function cajaPintarEncabezado() {
+        const local = document.getElementById('tienda').value, n = cajasLocal(local), c = cajaActual();
+        const el = document.getElementById('localNombre'); if (el) el.textContent = local + (n > 1 ? ' · ' + (c ? 'Caja ' + c : 'sin caja') : '');
+        const b = document.getElementById('btnCambiarCaja'); if (b) b.classList.toggle('hidden', n <= 1);
+    }
+    async function cambiarCajaEquipo() {
+        const local = document.getElementById('tienda').value;
+        if (local && await asignarCaja(local, '')) cajaPintarEncabezado();
+    }
+    // Con la configuración nueva del panel: si este local ahora tiene varias cajas y el equipo no eligió, se pregunta
+    function revisarCajaEquipo() {
+        cajaPintarEncabezado(); repartoPintar();
+        const local = document.getElementById('tienda').value;
+        if (!local || document.getElementById('mainForm').classList.contains('hidden')) return;
+        if (cajasLocal(local) > 1 && !cajaActual()) asignarCaja(local, '');
+    }
+
+    // --- Dejé para: [{ caja, bs, usd }]; null = todo para la caja de este equipo
+    let repartoDeje = (() => { try { return JSON.parse(localStorage.getItem('caja_reparto') || 'null'); } catch (e) { return null; } })();
+    function repartoGuardar() { try { if (repartoDeje) localStorage.setItem('caja_reparto', JSON.stringify(repartoDeje)); else localStorage.removeItem('caja_reparto'); } catch (e) {} }
+    const repN = v => Math.round((parseFloat(v) || 0) * 100) / 100;
+    const repFmt = (n, m) => (m === 'usd' ? '$ ' : 'Bs ') + Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // Lo que se deja en total (Bs, $) y el reparto que va con la ficha
+    const dejeTotal = () => ({ bs: repN(document.getElementById('bsDeje').value), usd: repN(document.getElementById('divDeje').value) });
+    function repartoActual() {
+        const c = cajaActual() || 1, t = dejeTotal();
+        return repartoDeje && repartoDeje.length ? repartoDeje : [{ caja: c, bs: t.bs, usd: t.usd }];
+    }
+    // ¿El reparto suma lo que dice "Dejé"? Devuelve el problema o ''
+    function repartoProblema() {
+        if (cajasLocal(document.getElementById('tienda').value) <= 1 || !repartoDeje) return '';
+        const t = dejeTotal(), s = repartoDeje.reduce((a, r) => ({ bs: a.bs + repN(r.bs), usd: a.usd + repN(r.usd) }), { bs: 0, usd: 0 });
+        const mal = [];
+        if (Math.abs(s.bs - t.bs) > 0.009) mal.push(`en Bs repartió ${repFmt(s.bs, 'bs')} y dejó ${repFmt(t.bs, 'bs')}`);
+        if (Math.abs(s.usd - t.usd) > 0.009) mal.push(`en $ repartió ${repFmt(s.usd, 'usd')} y dejó ${repFmt(t.usd, 'usd')}`);
+        return mal.join('; ');
+    }
+    function repartoPintar() {
+        const varias = cajasLocal(document.getElementById('tienda').value) > 1, mal = repartoProblema(), c = cajaActual();
+        ['bs', 'usd'].forEach(m => {
+            const el = document.getElementById(m === 'bs' ? 'repartoBsTxt' : 'repartoUsdTxt');
+            if (!el) return;
+            if (!varias) { el.innerHTML = ''; return; }
+            const partes = repartoDeje ? repartoDeje.filter(r => repN(r[m]) > 0).map(r => `Caja ${r.caja}: ${repFmt(r[m], m)}`) : [];
+            el.innerHTML = `${repartoDeje ? (partes.join(' · ') || 'Nada repartido') : `Para la Caja ${c || '?'} (esta caja)`}
+                · <a href="#" onclick="abrirReparto();return false">${repartoDeje ? 'Cambiar reparto' : 'Repartir entre cajas'}</a>
+                ${mal ? `<br><span style="color:var(--danger,#dc2626)">No cuadra: ${mal}</span>` : ''}`;
+        });
+    }
+    function abrirReparto() {
+        const local = document.getElementById('tienda').value, n = cajasLocal(local), c = cajaActual() || 1, t = dejeTotal();
+        const act = {}; repartoActual().forEach(r => { act[r.caja] = r; });
+        const fondo = document.createElement('div');
+        fondo.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+        const celda = 'padding:5px 6px;vertical-align:middle';
+        fondo.innerHTML = `<form class="mf-caja" style="box-shadow:0 10px 30px var(--shadow);width:min(520px,100%);max-height:92vh;overflow:auto;box-sizing:border-box">
+            <h3 style="margin-top:0">¿Para qué caja deja el fondo?</h3>
+            <p class="selector-sub">Dejó ${repFmt(t.bs, 'bs')} y ${repFmt(t.usd, 'usd')}. Escriba cuánto queda para cada caja del próximo turno.</p>
+            <table style="width:100%;border-collapse:collapse"><tr><th style="${celda};text-align:left">Caja</th><th style="${celda}">Bs</th><th style="${celda}">$</th></tr>
+                ${Array.from({ length: n }, (_, i) => i + 1).map(k => `<tr><td style="${celda};white-space:nowrap"><b>Caja ${k}</b>${k === c ? ' <small>(esta)</small>' : ''}</td>
+                    <td style="${celda}"><input type="number" min="0" step="0.01" data-caja="${k}" data-m="bs" value="${act[k] && repN(act[k].bs) ? repN(act[k].bs) : ''}" placeholder="0,00" style="width:100%;box-sizing:border-box"></td>
+                    <td style="${celda}"><input type="number" min="0" step="0.01" data-caja="${k}" data-m="usd" value="${act[k] && repN(act[k].usd) ? repN(act[k].usd) : ''}" placeholder="0,00" style="width:100%;box-sizing:border-box"></td></tr>`).join('')}
+            </table>
+            <div class="rep-suma" style="margin:12px 0 4px;border-top:1px solid var(--border);padding-top:10px"></div>
+            <div class="asis-acciones"><button type="button" class="btn-gris">Cancelar</button>
+                <button type="submit" class="btn-add" style="margin-top:0">Guardar reparto</button></div></form>`;
+        const f = fondo.querySelector('form');
+        const leer = () => { const p = {}; f.querySelectorAll('[data-caja]').forEach(i => { const k = Number(i.dataset.caja); p[k] = p[k] || { caja: k, bs: 0, usd: 0 }; p[k][i.dataset.m] = Math.max(0, repN(i.value)); });
+                             return Object.values(p).filter(r => r.bs > 0 || r.usd > 0); };
+        const suma = l => l.reduce((a, r) => ({ bs: a.bs + r.bs, usd: a.usd + r.usd }), { bs: 0, usd: 0 });
+        const pintar = () => { const s = suma(leer()), okBs = Math.abs(s.bs - t.bs) < 0.01, okUsd = Math.abs(s.usd - t.usd) < 0.01;
+            f.querySelector('.rep-suma').innerHTML = `Repartido: <b style="color:${okBs ? 'inherit' : 'var(--danger,#dc2626)'}">${repFmt(s.bs, 'bs')}</b> de ${repFmt(t.bs, 'bs')} ·
+                <b style="color:${okUsd ? 'inherit' : 'var(--danger,#dc2626)'}">${repFmt(s.usd, 'usd')}</b> de ${repFmt(t.usd, 'usd')}`; };
+        f.addEventListener('input', pintar);
+        const cerrar = () => fondo.remove();
+        f.querySelector('.btn-gris').addEventListener('click', cerrar);
+        fondo.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
+        f.addEventListener('submit', e => {
+            e.preventDefault();
+            const l = leer(), s = suma(l);
+            if (Math.abs(s.bs - t.bs) >= 0.01 || Math.abs(s.usd - t.usd) >= 0.01) { alert('El reparto debe sumar exactamente lo que dejó: ' + repFmt(t.bs, 'bs') + ' y ' + repFmt(t.usd, 'usd') + '.'); return; }
+            // Todo para esta misma caja = sin reparto
+            repartoDeje = (l.length === 0 || (l.length === 1 && l[0].caja === c)) ? null : l;
+            repartoGuardar(); repartoPintar();
+            if (typeof guardarBorrador === 'function') guardarBorrador();
+            cerrar();
+        });
+        document.body.appendChild(fondo); pintar();
+        setTimeout(() => { const i = f.querySelector('[data-caja]'); if (i) i.focus(); }, 50);
+    }
+    ['bsDeje', 'divDeje'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => repartoPintar()); });
+    // Lo que viaja con la ficha (solo si el local tiene varias cajas)
+    function cajaParaEnviar() {
+        if (cajasLocal(document.getElementById('tienda').value) <= 1) return {};
+        return { caja: cajaActual(), dejePara: repartoActual().map(r => ({ caja: r.caja, bs: repN(r.bs), usd: repN(r.usd) })).filter(r => r.bs > 0 || r.usd > 0) };
+    }
+
     async function cambiarFecha() {
         if (cambioFecha) { quitarCambioFecha(); return; }
         const claveAdm = await pedirClave('Ficha de un día anterior', 'Escriba la clave de administrador.');
         if (!claveAdm) return;
         const btn = document.getElementById('btnCambiarFecha');
         btn.disabled = true; btn.textContent = 'Revisando la clave...';
-        try {
+        // (30/11) Empresas cliente: la clave la revisa su servidor al enviar la ficha (no el Google de Plaza Valencia)
+        if (CF_EMPRESA !== 'plaza-valencia') { btn.disabled = false; btn.textContent = 'Cambiar fecha'; }
+        else try {
             const resp = await fetch(URL_HOJA, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({ consultaFicha: 'clave_admin', claveAdmin: claveAdm, equipo: fichaEquipo(), tienda: document.getElementById('tienda').value }) });
             const r = JSON.parse(await resp.text());
@@ -1273,14 +1516,18 @@
             document.querySelectorAll(sel).forEach(s => { const v = s.value; s.innerHTML = `<option value="">${vacio}</option>` + generarOpciones(lista); fijarValor(s, v); });
         });
     }
+    // (30/11) Empresa cliente: TODOS los iconos de la página (la página trae el de Plaza Valencia y el de la app)
+    function ponerIconosCliente(url) {
+        if (CF_EMPRESA === 'plaza-valencia' || !url) return;
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = url; if (l.type) l.type = /^data:image\/svg/.test(url) ? 'image/svg+xml' : ''; l.removeAttribute('sizes'); });
+    }
     async function traerListasFicha() {
         // (21/11) Solo servidor Cloudflare (Firebase retirado); sin internet siguen las últimas guardadas en el equipo
         if (CF_EMPRESA !== 'plaza-valencia') {
-            const jdSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0f172a"/><rect x="3" y="3" width="58" height="58" rx="11" fill="none" stroke="#38bdf8" stroke-width="2.5"/><text x="32" y="42" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="800" font-size="28" letter-spacing="-1" fill="#f8fafc">JD</text></svg>';
+            const jdSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#131a2e"/><g transform="translate(-17.45 -23.8) scale(0.1)"><polygon points="297,552 370,552 465,738 432,800" fill="#2563eb"/><polygon points="432,592 545,382 583,382 583,440 468,655" fill="#2563eb"/><polygon points="620,447 692,447 503,800 432,800" fill="#64748b"/><rect x="584" y="316" width="64" height="64" rx="7" fill="#64748b"/></g></svg>';   // (29/11) logo Vertical Tech
             const lEl = document.querySelector('.titulo-logo .logo-ccpv');
             if (lEl) lEl.outerHTML = jdSvg.replace('<svg ', '<svg class="logo-ccpv" ');
-            const fav = document.querySelector('link[rel="icon"]');
-            if (fav) fav.href = 'data:image/svg+xml,' + encodeURIComponent(jdSvg);
+            ponerIconosCliente('data:image/svg+xml,' + encodeURIComponent(jdSvg));
             listaTitulares = ['Empresa']; listaTitularesPM = ['Empresa'];
         }
         try {
@@ -1292,12 +1539,27 @@
             if (cf && cf.logo && CF_EMPRESA !== 'plaza-valencia' && /^data:image\//.test(cf.logo)) {
                 const lEl = document.querySelector('.titulo-logo .logo-ccpv');
                 if (lEl) lEl.outerHTML = `<img class="logo-ccpv" src="${cf.logo}" alt="" style="object-fit:contain;border-radius:6px">`;
-                const fav = document.querySelector('link[rel="icon"]');
-                if (fav) fav.href = cf.logo;
+                ponerIconosCliente(cf.logo);
             }
             if (cf && Array.isArray(cf.tiendas) && cf.tiendas.length && typeof LOCALES !== 'undefined' && CF_EMPRESA !== 'plaza-valencia') {
                 LOCALES.length = 0; cf.tiendas.forEach(t => LOCALES.push(t));
+                try { localStorage.setItem('ficha_tiendas_' + CF_EMPRESA, JSON.stringify(cf.tiendas)); } catch (e) {}
                 if (typeof pintarLocales === 'function') pintarLocales();
+            }
+            // (30/11) Empresas cliente: sus trabajadores (y las cuentas "Gastos <sede>") para el cajero, gastos y créditos
+            if (cf && Array.isArray(cf.trabajadores) && CF_EMPRESA !== 'plaza-valencia') {
+                try { localStorage.setItem('caja_trabajadores_' + CF_EMPRESA, JSON.stringify(cf.trabajadores)); } catch (e) {}
+                if (typeof aplicarTrabajadores === 'function') aplicarTrabajadores(cf.trabajadores);
+            }
+            // (30/11) Cuántas cajas tiene cada local (Listas de la ficha): se guarda en el equipo y se revisa la caja de esta PC
+            if (cf && cf.cajas && typeof cf.cajas === 'object') {
+                try { localStorage.setItem('ficha_cajas_' + CF_EMPRESA, JSON.stringify(cf.cajas)); } catch (e) {}
+                if (typeof revisarCajaEquipo === 'function') revisarCajaEquipo();
+            }
+            if (cf && cf.listas && (Array.isArray(cf.listas.billetesBs) || Array.isArray(cf.listas.billetesUsd))) {
+                const b = { bs: cf.listas.billetesBs, usd: cf.listas.billetesUsd };
+                desgloseBilletesUsar(b);
+                try { localStorage.setItem('ficha_billetes', JSON.stringify(b)); } catch (e) {}
             }
             if (cf && cf.listas) {
                 const l = {};
@@ -1313,12 +1575,15 @@
             }
         } catch (e) {}
     }
-    setTimeout(traerListasFicha, 300);
+    // (30/11) Apenas termina de cargar el código (antes esperaba 300 ms): el logo de la empresa cliente sale casi sin mostrar
+    // el de Plaza Valencia. No se llama directo: CF_EMPRESA se define más abajo.
+    setTimeout(traerListasFicha, 0);
 
     // ==========================================
     // SERVIDOR CLOUDFLARE (21/11, Firebase retirado): la ficha y el marcaje van directo a Cloudflare.
     // ==========================================
-    const CF_API = 'https://plaza-software.jdsistemas.workers.dev/api';
+    // (29/11) En verticaltech.app, el servidor nuevo de Vertical Tech; en la dirección de siempre, el de la cuenta vieja
+    const CF_API = (/(^|\.)verticaltech\.app$/i.test(location.hostname) ? 'https://api.verticaltech.app' : 'https://plaza-software.jdsistemas.workers.dev') + '/api';
     const CF_EMPRESA = (() => {
         try {
             const p = new URLSearchParams(location.search).get('empresa');
@@ -1343,6 +1608,7 @@
             const r = await fetch(CF_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                             body: JSON.stringify({ empresa: CF_EMPRESA, action: 'pub_ficha_procesar', idem: payload.idem, datos: payload }), signal: c.signal });
             const j = await r.json().catch(() => null);
+            if (j && j.noAqui && CF_EMPRESA !== 'plaza-valencia') return { resultado: 'error', detalle: j.error || 'El servidor no pudo procesar la ficha.' };   // (30/11) cliente: sin respaldo en Google
             return j && j.ok && (j.resultado === 'exito' || j.resultado === 'error') ? j : null;
         } catch (e) { return null; } finally { clearTimeout(t); }
     }
@@ -1433,7 +1699,7 @@
         calcularDivisas();
     }
 
-    function agregarGastoBs(tipo = "", trab = "", desc = "", monto = 0) {
+    function agregarGastoBs(tipo = "", trab = "", desc = "", monto = "") {
         const div = document.createElement('div');
         div.className = 'dynamic-row';
         div.innerHTML = `
@@ -1448,7 +1714,7 @@
         document.getElementById('gastosBsContainer').appendChild(div);
     }
 
-    function agregarTDD(lote = "", banco = "", titular = "", hora = "", monto = 0) {
+    function agregarTDD(lote = "", banco = "", titular = "", hora = "", monto = "") {
         const div = document.createElement('div');
         div.className = 'dynamic-row';
         div.innerHTML = `
@@ -1466,7 +1732,7 @@
         document.getElementById('tddContainer').appendChild(div);
     }
 
-    function agregarCredito(nombre = "", desc = "", bs = 0) {
+    function agregarCredito(nombre = "", desc = "", bs = "") {
         const div = document.createElement('div');
         div.className = 'dynamic-row';
         div.innerHTML = `
@@ -1481,7 +1747,7 @@
         calcularCreditos();
     }
 
-    function agregarGastoDivisas(tipo = "", resp = "", desc = "", monto = 0) {
+    function agregarGastoDivisas(tipo = "", resp = "", desc = "", monto = "") {
         const div = document.createElement('div');
         div.className = 'dynamic-row';
         div.innerHTML = `
@@ -1496,7 +1762,7 @@
         document.getElementById('gastosDivContainer').appendChild(div);
     }
 
-    function agregarPagoMovil(ref = "", banco = "", titular = "", monto = 0) {
+    function agregarPagoMovil(ref = "", banco = "", titular = "", monto = "") {
         const div = document.createElement('div');
         div.className = 'dynamic-row';
         div.innerHTML = `
@@ -1608,7 +1874,7 @@
         const fmt = n => Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const bNom = (r && r.banco) || x.banco || 'la cuenta';
         const tit = r && r.titular ? ' · ' + r.titular : '';
-        const ojoTit = r && r.mismoTitular === false && x.titular && r.titular ? ' (ojo: llegó al correo de ' + r.titular + ')' : '';
+        const ojoTit = r && r.mismoTitular === false && x.titular && r.titular ? ' (ojo: llegó a la cuenta de ' + r.titular + ')' : '';
         const t = !r || r.estado === 'sin_cuenta' ? ['', '']
             : r.estado === 'ok' ? ['ok', '✓ Está en ' + bNom + tit + (r.hora ? ' (recibido ' + (r.fecha && r.fecha !== document.getElementById('fecha').value ? r.fecha.split('-').reverse().join('/') + ' ' : '') + r.hora + ')' : '') + ojoTit]
             : r.estado === 'precargado' ? ['mal', '✕ Ya se usó / está precargado en la caja de ' + (r.tienda || 'otro local') + (r.turno ? ' · ' + r.turno : '') + (r.cajero ? ' · ' + r.cajero : '') + ' (ficha abierta)']
@@ -1703,7 +1969,7 @@
         pmActualizarEspera(r.resultados);
         // Bancrecer: si aún usa el correo central en Google (sin reenvío directo a Cloudflare), se consulta aparte sin bloquear el tecleo
         const dirBcr = Array.isArray(r.directos) && r.directos.some(b => /bancrecer/i.test(b));
-        if (!dirBcr && !silencioso && r.resultados.some((v, i) => v.estado === 'no' && /bancrecer/i.test(listos[i].banco))) {
+        if (CF_EMPRESA === 'plaza-valencia' && !dirBcr && !silencioso && r.resultados.some((v, i) => v.estado === 'no' && /bancrecer/i.test(listos[i].banco))) {
             const consultarGoogle = async () => {
                 try {
                     const resp = await fetch(URL_HOJA, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1794,6 +2060,10 @@
 
     function cargarBorrador() {
         const guardado = localStorage.getItem('caja_borrador');
+        // (30/11) El desglose del envío es de la ficha a medio llenar: sin borrador (ficha nueva o ya enviada) se borra
+        if (!guardado) { desgloseEnvio = { bs: null, usd: null }; try { localStorage.removeItem('caja_desglose'); } catch (e) {}
+                         repartoDeje = null; repartoGuardar(); }   // (30/11) el reparto del fondo también es de la ficha a medio llenar
+        setTimeout(desglosePintar, 0);
         if (!guardado) {
             // Inicializar filas predeterminadas si no hay datos guardados
             agregarGastoBs();
@@ -1807,7 +2077,7 @@
         try {
             const data = JSON.parse(guardado);
             if(data.tasaBCV) document.getElementById('tasaBCV').value = data.tasaBCV;
-            if(data.tienda) document.getElementById('tienda').value = data.tienda;
+            if(data.tienda) fijarTienda(data.tienda);
             if(data.turno) { document.getElementById('turno').value = data.turno; if (typeof pintarTurno === 'function') pintarTurno(); }
             if(data.cajero) document.getElementById('cajero').value = data.cajero;
             if(data.bsRecibi) document.getElementById('bsRecibi').value = data.bsRecibi;
@@ -1881,15 +2151,34 @@
     // PANTALLA INICIAL: ELEGIR EL LOCAL
     // ==========================================
     const ICONO_LOCAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 4.5 4h15L21 9.5"/><path d="M3 9.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg>';
-    const LOCALES = ['Santa Rosa', 'Ricardo Urriera', 'Isabelica', 'Parcelas'];
-
-    // Si hay una ficha a medio llenar, su local se marca como "Ficha en curso"
-    const localEnCurso = document.getElementById('tienda').value;
-    document.getElementById('localesGrid').innerHTML = LOCALES.map(l => `
-        <button type="button" class="local-btn" onclick="elegirLocal('${l}')">
-            <span class="icono">${ICONO_LOCAL}</span>${l}
-            ${l === localEnCurso ? '<span class="en-curso">Ficha en curso</span>' : ''}
-        </button>`).join('');
+    // (30/11) Empresas cliente: sus sedes (las del servidor, guardadas en el equipo para abrir sin internet).
+    // Plaza Valencia: sus 4 locales de siempre.
+    const LOCALES = (() => {
+        if (CF_EMPRESA === 'plaza-valencia') return ['Santa Rosa', 'Ricardo Urriera', 'Isabelica', 'Parcelas'];
+        try { const t = JSON.parse(localStorage.getItem('ficha_tiendas_' + CF_EMPRESA) || 'null'); if (Array.isArray(t) && t.length) return t; } catch (e) {}
+        return [];   // la primera vez: llegan del servidor en un momento (traerListasFicha)
+    })();
+    const attrLocal = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const txtLocal = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    // El campo oculto "tienda" solo acepta locales de su lista: si falta (sede nueva o ficha guardada), se agrega
+    function fijarTienda(local) {
+        const sel = document.getElementById('tienda');
+        if (local && ![...sel.options].some(o => o.value === local)) sel.add(new Option(local, local));
+        sel.value = local || '';
+    }
+    function pintarLocales() {
+        const sel = document.getElementById('tienda'), actual = sel.value;
+        sel.innerHTML = '<option value="">Seleccionar...</option>' + LOCALES.map(l => `<option value="${attrLocal(l)}">${txtLocal(l)}</option>`).join('');
+        if (actual) fijarTienda(actual);
+        // Si hay una ficha a medio llenar, su local se marca como "Ficha en curso"
+        const fijo = localDelEquipo();
+        document.getElementById('localesGrid').innerHTML = LOCALES.length ? LOCALES.map(l => `
+            <button type="button" class="local-btn" data-local="${attrLocal(l)}" onclick="elegirLocal(this.dataset.local)">
+                <span class="icono">${ICONO_LOCAL}</span>${txtLocal(l)}
+                ${l === actual ? '<span class="en-curso">Ficha en curso</span>' : l === fijo ? '<span class="en-curso">Este equipo</span>' : ''}
+            </button>`).join('') : '<p style="grid-column:1/-1;text-align:center;opacity:.7">Cargando los locales de la empresa...</p>';
+    }
+    pintarLocales();
     document.getElementById('localIcono').innerHTML = ICONO_LOCAL;
 
     // Turno con botones: escribe en el select (el campo real) y avisa el cambio como si se hubiera elegido en la lista
@@ -1928,16 +2217,43 @@
         document.getElementById('localNombre').textContent = document.getElementById('tienda').value;
         document.getElementById('selectorLocal').classList.add('hidden');
         document.getElementById('mainForm').classList.remove('hidden');
+        cajaPintarEncabezado(); repartoPintar();   // (30/11) "Local · Caja N" cuando el local tiene varias cajas
         window.scrollTo(0, 0);
     }
-    function elegirLocal(local) {
-        document.getElementById('tienda').value = local;
+    // (30/11) Empresas cliente: cada equipo queda fijo en UN local. La primera vez (y para cambiarlo) se pide la clave de
+    // administrador; el mismo paso autoriza el equipo para marcar asistencia con carnet en ese local.
+    const LLAVE_LOCAL_EQUIPO = 'ficha_local_' + CF_EMPRESA;
+    // (30/11) También en Plaza Valencia: cada PC queda fija en su local (y su caja)
+    function localDelEquipo() { try { return localStorage.getItem('ficha_local_' + CF_EMPRESA) || ''; } catch (e) { return ''; } }
+    async function elegirLocal(local) {
+        let claveUsada = '';
+        if (local !== localDelEquipo()) {
+            const antes = localDelEquipo();
+            const clave = await pedirClave(antes ? 'Cambiar el local de este equipo' : 'Asignar este equipo a un local',
+                (antes ? `Este equipo está en ${antes}. ` : '') + `Escriba la clave de administrador para dejarlo en ${local}.`);
+            if (!clave) return;
+            try {
+                const r = await mfApi({ action: 'marca_equipo_registrar', local, nombre: 'Ficha · ' + local, claveAdmin: clave });
+                const eq = mfEquipos(); eq[local] = r.token; localStorage.setItem(MF_LLAVE, JSON.stringify(eq));
+                localStorage.setItem(LLAVE_LOCAL_EQUIPO, local);
+                localStorage.setItem('ficha_marcaje_local', local);
+                localStorage.removeItem('ficha_caja_' + CF_EMPRESA);   // (30/11) otro local: se vuelve a elegir la caja
+                claveUsada = clave;
+            } catch (e) { alert(e.sinRespuesta ? 'Hace falta internet para asignar el equipo al local.' : e.message); return; }
+        }
+        // (30/11) Local con varias cajas: el equipo también queda en una caja (la misma clave si se acaba de escribir)
+        if (cajasLocal(local) > 1) {
+            const c = cajaDelEquipo();
+            if (!(c >= 1 && c <= cajasLocal(local)) && !(await asignarCaja(local, claveUsada))) return;
+        }
+        fijarTienda(local);
         guardarBorrador();
         mostrarFicha();
         if (typeof revisarAsistenciaFondo === 'function') revisarAsistenciaFondo();   // ¿ese local ya tiene la asistencia del turno?
     }
-    // Al abrir siempre se empieza eligiendo el local
+    // Al abrir se empieza eligiendo el local; en una empresa cliente con el equipo ya asignado, se entra directo a su local
     mostrarSelectorLocal();
+    if (localDelEquipo()) setTimeout(() => elegirLocal(localDelEquipo()), 0);   // después de que se definan las funciones de más abajo
 
     // ==========================================
     // MARCAR ASISTENCIA CON CARNET (desde la pantalla inicial de la ficha)
@@ -1953,7 +2269,9 @@
     async function mfApi(datos) {
         const sinResp = m => Object.assign(new Error(m), { sinRespuesta: true });
         let resp;
-        try { resp = await fetch(URL_HOJA, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(datos) }); }
+        // (30/11) Empresas cliente: el marcaje es del servidor Vertical Tech (mismas acciones), nunca del Google de Plaza Valencia
+        const cliente = CF_EMPRESA !== 'plaza-valencia';
+        try { resp = await fetch(cliente ? CF_API : URL_HOJA, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cliente ? Object.assign({ empresa: CF_EMPRESA }, datos) : datos) }); }
         catch (e) { throw sinResp('Sin conexión con la hoja.'); }
         let r; try { r = JSON.parse(await resp.text()); } catch (e) { throw sinResp('La hoja no respondió. Revise la conexión.'); }
         if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo marcar');
@@ -1965,7 +2283,7 @@
         document.getElementById('selectorLocal').classList.add('hidden');
         document.getElementById('mainForm').classList.add('hidden');
         document.getElementById('mfSeccion').classList.remove('hidden');
-        document.getElementById('mfLocalesGrid').innerHTML = LOCALES.map(l => `<button type="button" class="local-btn" onclick="mfElegir('${l}')"><span class="icono">${ICONO_LOCAL}</span>${l}
+        document.getElementById('mfLocalesGrid').innerHTML = LOCALES.map(l => `<button type="button" class="local-btn" data-local="${attrLocal(l)}" onclick="mfElegir(this.dataset.local)"><span class="icono">${ICONO_LOCAL}</span>${txtLocal(l)}
             ${mfEquipos()[l] ? '<span class="en-curso">Autorizado</span>' : ''}</button>`).join('');
         const ultimo = (() => { try { return localStorage.getItem('ficha_marcaje_local'); } catch (e) { return ''; } })();
         if (ultimo && mfEquipos()[ultimo]) mfElegir(ultimo); else mfLocales();
@@ -2229,15 +2547,23 @@
     const sinTildes = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
     // La lista sale de Talento humano › Trabajadores (BD TRABAJADORES). La escrita aquí queda de respaldo
     // mientras no haya trabajadores registrados o si no hay internet. Las cuentas "Gastos ..." siempre se mantienen.
-    const LISTA_RESPALDO = Array.from(document.querySelectorAll('#listaTrabajadores option')).map(o => o.value);
+    // (30/11) La lista escrita aquí es la de Plaza Valencia: en una empresa cliente se borra (sus nombres llegan de su servidor)
+    if (CF_EMPRESA !== 'plaza-valencia') document.getElementById('listaTrabajadores').innerHTML = '';
+    const LISTA_RESPALDO = CF_EMPRESA === 'plaza-valencia' ? Array.from(document.querySelectorAll('#listaTrabajadores option')).map(o => o.value) : [];
+    // Cuentas de gastos de una empresa cliente: una por sede + Oficina
+    function cuentasCliente() { return LOCALES.map(l => 'Gastos ' + l).concat(['Gastos Oficina']); }
     let TRABAJADORES = LISTA_RESPALDO.slice();
     let TRABAJADOR_POR_CLAVE = new Map(TRABAJADORES.map(n => [sinTildes(n), n]));
 
     // Solo se acepta un nombre de la lista. Si coincide sin importar mayúsculas/tildes, se corrige al nombre exacto.
+    // (30/11) Solo trabajadores registrados en Talento humano, también en empresas cliente (sin nombres escritos a mano)
     function validarTrabajador(input, corregir) {
         const exacto = TRABAJADOR_POR_CLAVE.get(sinTildes(input.value));
         if (corregir && exacto && input.value !== exacto) input.value = exacto;
-        input.setCustomValidity(!input.value || exacto ? '' : 'Seleccione un nombre de la lista. No se permiten nombres nuevos.');
+        const sinNadie = !TRABAJADORES.some(n => !/^Gastos\b/i.test(n));
+        input.setCustomValidity(!input.value || exacto ? '' : sinNadie
+            ? 'Esta empresa todavía no tiene trabajadores registrados: agréguelos en el panel, Talento humano.'
+            : 'Seleccione un nombre de la lista. No se permiten nombres nuevos.');
     }
 
     // Lote y referencia: solo dígitos, máximo 4 (el "pattern" del campo exige exactamente 4 al enviar)
@@ -2332,6 +2658,8 @@
     function fePintar() {
         const d = feDatos(), est = document.getElementById('feEstado'), btn = document.getElementById('feBtn');
         if (!est) return;
+        // (30/11) Empresas cliente: autorizar el equipo es de Google de Plaza Valencia; ahí no se usa (no se exige)
+        if (CF_EMPRESA !== 'plaza-valencia') { const t = document.getElementById('feTarjeta'); if (t) t.classList.add('hidden'); return; }
         est.textContent = d.token ? `Autorizado: ${d.nombre}. Puede enviar fichas.` : 'Este equipo todavía no está autorizado para enviar fichas.';
         btn.textContent = d.token ? 'Cambiar' : 'Autorizar este equipo';
         document.getElementById('feTarjeta').classList.toggle('fe-ok', !!d.token);
@@ -2345,6 +2673,7 @@
     }
     async function feAutorizar(ev) {
         ev.preventDefault();
+        if (CF_EMPRESA !== 'plaza-valencia') return;   // (30/11) nunca al Google de Plaza Valencia
         const btn = document.getElementById('feBtnAut'), err = document.getElementById('feError');
         btn.disabled = true; btn.textContent = 'Autorizando...'; err.textContent = '';
         try {
@@ -2360,11 +2689,12 @@
         finally { btn.disabled = false; btn.textContent = 'Autorizar'; document.getElementById('feClave').value = ''; }
     }
     setTimeout(fePintar, 0);
-    COLA.configurar({ url: URL_HOJA, alEnviar: {
+    // (30/11) Empresa cliente: la cola envía a SU servidor (nunca al Google de Plaza Valencia)
+    COLA.configurar({ url: CF_EMPRESA === 'plaza-valencia' ? URL_HOJA : CF_API, empresa: CF_EMPRESA === 'plaza-valencia' ? '' : CF_EMPRESA, alEnviar: {
         ficha: (x, r) => {
             if (!r.nroFicha) { COLA.aviso(`${x.desc}: ya estaba guardada en la hoja.`); return; }
             let pdf = 'El PDF se descargó.';
-            try { generarPDF(x.cuerpo, r.nroFicha); } catch (e) { pdf = 'No se pudo crear el PDF (' + e.message + ').'; }
+            try { generarPDF(x.cuerpo.datos || x.cuerpo, r.nroFicha); } catch (e) { pdf = 'No se pudo crear el PDF (' + e.message + ').'; }
             COLA.aviso(`${x.desc} se envió: ficha Nº ${r.nroFicha}. ${pdf}`, 9000);
         },
         marca: (x, r) => COLA.aviso(r.nombre ? `Marca sin conexión registrada: ${r.nombre} · ${r.accion === 'salida' ? 'salida' : 'entrada'} ${String(r.hora || '')}` : `${x.desc}: registrada.`)
@@ -2375,8 +2705,8 @@
 
     // Aplica una lista de personas (de la hoja): personas + cuentas "Gastos ..." en el autocompletado y en la asistencia
     function aplicarTrabajadores(personas) {
-        if (!Array.isArray(personas) || !personas.length) return false;
-        const cuentas = LISTA_RESPALDO.filter(n => /^Gastos\b/i.test(n));
+        if (!Array.isArray(personas) || (!personas.length && CF_EMPRESA === 'plaza-valencia')) return false;
+        const cuentas = CF_EMPRESA === 'plaza-valencia' ? LISTA_RESPALDO.filter(n => /^Gastos\b/i.test(n)) : cuentasCliente();
         TRABAJADORES = personas.concat(cuentas);
         TRABAJADOR_POR_CLAVE = new Map(TRABAJADORES.map(n => [sinTildes(n), n]));
         TRABAJADORES_ASIS = personas.slice();
@@ -2387,6 +2717,11 @@
     }
     // Primero lo último que se descargó (al instante, sirve sin internet) y luego la lista actual de la hoja
     async function cargarTrabajadores() {
+        // (30/11) Empresas cliente: su lista viene de su servidor con las listas de la ficha (traerListasFicha), nunca de Google
+        if (CF_EMPRESA !== 'plaza-valencia') {
+            try { aplicarTrabajadores(JSON.parse(localStorage.getItem('caja_trabajadores_' + CF_EMPRESA) || 'null')); } catch (e) {}
+            return;
+        }
         try { aplicarTrabajadores(JSON.parse(localStorage.getItem('caja_trabajadores') || 'null')); } catch (e) {}
         try { const h = JSON.parse(localStorage.getItem('caja_horarios') || 'null'); if (h && h.length) PUNT_HORARIOS = h; } catch (e) {}
         try { CARNET_DESDE = localStorage.getItem('caja_carnet_desde') || ''; PAUSA_ASIS = localStorage.getItem('caja_asis_pausa') !== '0'; pintarEstadoAsis(); } catch (e) {}
@@ -2412,6 +2747,14 @@
         } catch (e) {}   // sin internet: queda la lista guardada o la de respaldo
     }
     setTimeout(cargarTrabajadores, 0);   // después de que se definan las funciones de más abajo
+    // (30/11) Al entrar a una casilla (clic o Tab) se selecciona lo escrito: el primer número que se teclea lo reemplaza
+    document.addEventListener('focusin', e => {
+        const el = e.target;
+        if (!el || el.tagName !== 'INPUT' || el.readOnly || el.disabled || !/^(text|number|tel|search|email|password|)$/i.test(el.getAttribute('type') || '')) return;
+        setTimeout(() => { try { if (document.activeElement === el) el.select(); } catch (err) {} }, 0);
+        // Con el mouse, el clic que la enfocó no debe quitar la selección al soltar el botón
+        el.addEventListener('mouseup', ev => ev.preventDefault(), { once: true });
+    });
     var asistencia = window.asisBorrador || [];   // [{ trabajador, entrada, salida }] que lleva esta ficha (se recupera del borrador)
     let asisRegistrada = null;    // lo que dice la hoja: { clave, lista, trabajadores }
     const datosAsis = () => ({ tienda: document.getElementById('tienda').value, fecha: document.getElementById('fecha').value,
@@ -2454,6 +2797,7 @@
     async function consultarAsistencia() {
         const d = datosAsis();
         if (!d.tienda || !d.fecha || !d.turno) return null;
+        if (CF_EMPRESA !== 'plaza-valencia') return null;   // (30/11) empresas cliente: no se pregunta al Google de Plaza Valencia
         const clave = claveAsis();
         const resp = await fetch(URL_HOJA, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({ consultaFicha: 'asistencia', tienda: d.tienda, fecha: d.fecha, turno: d.turno, equipo: fichaEquipo() }) });
@@ -2658,8 +3002,12 @@
         ], null, [1]);
 
         // 1. Efectivo Bs
-        seccion('1. Efectivo bolívares', ['Recibí para caja', 'Dejé para caja', 'Envié a oficina'],
+        seccion('1. Efectivo bolívares', ['Recibí para caja', 'Dejé para caja', 'Envío'],
             [[bs(p.bsRecibi), bs(p.bsDeje), bs(p.bsEnvie)]], null, [0, 1, 2]);
+        // (30/11) Desglose de billetes del envío
+        const dsg = (d, f) => d ? d.billetes.map(x => [f(x.billete), String(x.cantidad), f(x.billete * x.cantidad)]).concat(d.otro ? [['Otro', '', f(d.otro)]] : []) : null;
+        const dBs = dsg(p.envioDesglose && p.envioDesglose.bs, bs);
+        if (dBs) seccion('Desglose del envío (Bs)', ['Billete', 'Cantidad', 'Monto'], dBs, ['', 'Total', bs(p.envioDesglose.bs.total)], [0, 1, 2]);
         const gBs = conDatos(p.gastosBs, 'monto');
         if (gBs.length) seccion('Gastos en Bs', ['Tipo', 'Trabajador', 'Descripción', 'Monto'],
             gBs.map(g => [g.tipo, g.trabajador, g.descripcion, bs(g.monto)]),
@@ -2686,8 +3034,10 @@
             ['', 'Total', bs(p.totalCreditoBs), usd(p.totalCreditoDiv)], [2, 3]);
 
         // 5. Divisas
-        seccion('5. Divisas ($)', ['Recibí para caja', 'Dejé para caja', 'Envié a oficina'],
+        seccion('5. Divisas ($)', ['Recibí para caja', 'Dejé para caja', 'Envío'],
             [[usd(p.divRecibi), usd(p.divDeje), usd(p.divEnvie)]], null, [0, 1, 2]);
+        const dUsd = dsg(p.envioDesglose && p.envioDesglose.usd, usd);
+        if (dUsd) seccion('Desglose del envío ($)', ['Billete', 'Cantidad', 'Monto'], dUsd, ['', 'Total', usd(p.envioDesglose.usd.total)], [0, 1, 2]);
         const gDiv = conDatos(p.gastosDiv, 'monto');
         if (gDiv.length) seccion('Gastos en divisas', ['Tipo', 'Responsable', 'Descripción', 'Monto'],
             gDiv.map(g => [g.tipo, g.responsable, g.descripcion, usd(g.monto)]),
@@ -2776,6 +3126,13 @@
             }
         }
 
+        // (30/11) Local con varias cajas: el equipo debe tener su caja y el reparto del fondo debe cuadrar con lo que dejó
+        if (cajasLocal(document.getElementById('tienda').value) > 1) {
+            if (!cajaActual()) { alert('Este equipo todavía no tiene su número de caja. Elíjalo (pide la clave de administrador) y vuelva a enviar.'); cambiarCajaEquipo(); return; }
+            const malRep = repartoProblema();
+            if (malRep) { alert('El reparto de lo que dejó no cuadra: ' + malRep + '.\n\nCorríjalo en "Cambiar reparto" (debajo de "Dejé para Caja").'); return; }
+        }
+
         // (15/11) Pagos móviles de Bancrecer: se revisan antes de enviar. Si alguno no cuadra se avisa (se puede enviar igual: el sistema
         // lo vuelve a revisar al guardarla y avisa a administración si sigue sin cuadrar)
         try {
@@ -2817,6 +3174,8 @@
                 bsRecibi: limpiarParaSheets(document.getElementById('bsRecibi').value),
                 bsDeje: limpiarParaSheets(document.getElementById('bsDeje').value),
                 bsEnvie: limpiarParaSheets(document.getElementById('bsEnvie').value),
+                envioDesglose: desgloseParaEnviar(),   // (30/11) billetes contados del envío (Bs y $)
+                ...cajaParaEnviar(),                    // (30/11) caja N° del equipo y "Dejé para" (solo locales con varias cajas)
                 ventasBs: limpiarParaSheets(document.getElementById('totalVentasBs').textContent),
                 gastosBs: Array.from(document.querySelectorAll('#gastosBsContainer .dynamic-row')).map(row => ({
                     tipo: row.querySelector('.gbs-tipo').value,
@@ -2890,6 +3249,20 @@
             // (15/11) Primero el servidor nuevo: si la procesa, el número sale al instante y no hace falta nada más
             botonSubmit.textContent = "Guardando...";
             let respuesta = await fichaAlServidor(payload);
+            // (30/11) Empresa cliente sin respuesta de su servidor: queda guardada en este equipo y la cola la envía a SU servidor.
+            // Nunca va al Google de Plaza Valencia.
+            if (!respuesta && CF_EMPRESA !== 'plaza-valencia') {
+                const sinRed = await COLA.sinInternet();
+                await COLA.agregar({ tipo: 'ficha', desc: `Ficha ${payload.tienda} · ${payload.fecha} · ${payload.turno} · ${payload.cajero}`,
+                                     cuerpo: { action: 'pub_ficha_procesar', idem: payload.idem, datos: payload }, idem: payload.idem,
+                                     extra: { tienda: payload.tienda, fecha: payload.fecha } });
+                localStorage.removeItem('caja_borrador'); localStorage.removeItem('caja_idem');
+                alert((sinRed ? "No hay internet." : "El servidor no respondió.") + " La ficha quedó guardada en este equipo y se enviará sola cuando haya conexión, sin duplicarse. No la vuelva a llenar." +
+                      "\n\nEl número de ficha y el PDF se generan al enviarse: verá el aviso en esta pantalla. Mientras tanto aparece abajo como pendiente.");
+                document.getElementById('mainForm').reset();
+                window.location.reload();
+                return;
+            }
             if (!respuesta) {
             // Bandeja del servidor: si llega, la ficha ya no se pierde aunque la hoja tarde o no responda
             botonSubmit.textContent = "Guardando en el servidor...";

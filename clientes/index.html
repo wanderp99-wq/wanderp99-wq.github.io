@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0c0c0c">
 <link rel="icon" type="image/svg+xml" href="icono.svg">
 <link rel="manifest" href="manifest.json">
-<title>JD Solution · Consola de clientes</title>
+<title>Vertical Tech · Consola de clientes</title>
 <style>
   :root {
     --desk: #070a0f;
@@ -249,11 +249,13 @@
   <div class="titlebar">
     <div class="tabs">
       <div class="tab">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="2.5,4.5 6.5,8 2.5,11.5"></polyline>
-          <line x1="8" y1="11.5" x2="13.5" y2="11.5"></line>
+        <svg viewBox="280 300 430 520" aria-hidden="true" style="width:16px;height:16px">
+          <polygon points="297,552 370,552 465,738 432,800" fill="#2563eb"/>
+          <polygon points="432,592 545,382 583,382 583,440 468,655" fill="#2563eb"/>
+          <polygon points="620,447 692,447 503,800 432,800" fill="#64748b"/>
+          <rect x="584" y="316" width="64" height="64" rx="7" fill="#64748b"/>
         </svg>
-        <span>JD Solution &middot; PowerShell (Consola comercial)</span>
+        <span>Vertical Tech &middot; PowerShell (Consola comercial)</span>
       </div>
     </div>
     <div class="win-ctrls" aria-hidden="true">
@@ -265,14 +267,14 @@
 
   <div class="screen">
     <div class="banner">
-      <div><b>JD Solution [Consola Multiempresa]</b> <span class="ver">v3.0</span></div>
-      <div>Crear clientes, controlar planes/m&oacute;dulos, fechas de vencimiento, restablecer claves y descargar respaldos.</div>
+      <div><b>Vertical Tech [Consola Multiempresa]</b> <span class="ver">v3.1</span></div>
+      <div>Crear clientes, controlar planes/m&oacute;dulos, fechas de vencimiento, restablecer claves, respaldar y mudar empresas entre servidores.</div>
     </div>
 
     <div class="prompt">
       <span class="ps">PS</span>
-      <span class="path">C:\JD-Solution\clientes&gt;</span>
-      <span class="cmd" id="promptCmd">Connect-JDSolution -Modo Administrador</span><span class="cursor" aria-hidden="true"></span>
+      <span class="path">C:\VerticalTech\clientes&gt;</span>
+      <span class="cmd" id="promptCmd">Connect-VerticalTech -Modo Administrador</span><span class="cursor" aria-hidden="true"></span>
     </div>
 
     <section id="loginCard" class="box">
@@ -283,7 +285,8 @@
         <div class="grid">
           <div>
             <label for="apiUrl">servidor</label>
-            <input id="apiUrl" value="https://plaza-software.jdsistemas.workers.dev" required>
+            <input id="apiUrl" value="https://plaza-software.jdsistemas.workers.dev" list="servidoresUsados" required>
+            <datalist id="servidoresUsados"></datalist>
           </div>
           <div>
             <label for="claveDueno">clave-maestra (DUENO_CLAVE)</label>
@@ -340,11 +343,33 @@
           <tbody id="tbody"></tbody>
         </table>
       </div>
+
+      <div class="box">
+        <div class="box-head">
+          <span class="box-title">RESTORE-EMPRESA &middot; MUDAR UN CLIENTE A ESTE SERVIDOR</span>
+        </div>
+        <div class="meta" style="margin-bottom:.75rem">
+          1) En el servidor viejo pulse <b>Respaldo</b> en la empresa. 2) Entre aqu&iacute; con el servidor nuevo y elija ese archivo.
+          La empresa queda con las tareas autom&aacute;ticas (Telegram, tasa) en pausa hasta que usted las reanude en Config.
+        </div>
+        <form onsubmit="restaurarEmpresa(event)">
+          <div class="grid">
+            <div><label for="rArchivo">archivo-respaldo (.json)</label><input id="rArchivo" type="file" accept=".json,application/json" required></div>
+            <div><label for="rOrigenUrl">servidor-origen (opcional, para comparar en vivo)</label><input id="rOrigenUrl" placeholder="https://...workers.dev" list="servidoresUsados"></div>
+            <div><label for="rOrigenClave">clave-maestra del origen (opcional)</label><input id="rOrigenClave" type="password" autocomplete="off" placeholder="Clave del servidor viejo"></div>
+          </div>
+          <div class="row" style="margin-top:.85rem">
+            <button type="submit" class="pri" id="btnRestaurar">Restore-Empresa &middot; Restaurar y comparar</button>
+          </div>
+          <div id="restMsj" class="msj"></div>
+          <div id="restTabla"></div>
+        </form>
+      </div>
     </section>
   </div>
 
   <div class="statusbar">
-    <span>JD Solution &middot; Cloudflare Workers</span>
+    <span>Vertical Tech &middot; Cloudflare Workers</span>
     <span id="statusTxt">Estado: <b>listo</b></span>
   </div>
 </div>
@@ -376,6 +401,28 @@
           <button type="button" onclick="aplicarPreset('e','Completo + POS')">Todo + POS</button>
         </div>
         <div class="mods-grid" id="eMods"></div>
+        <div style="margin-top:.85rem;padding-top:.65rem;border-top:1px dashed var(--line)">
+          <div style="color:var(--cmd);font-weight:700;font-size:12px;margin-bottom:.4rem">Limpieza</div>
+          <div class="meta">Quita los trabajadores de Plaza Valencia que entraron con &quot;Importar la lista de la ficha&quot;. No toca los que usted agreg&oacute;.</div>
+          <div class="row" style="margin-top:.45rem">
+            <button type="button" class="warn" onclick="quitarImportados()">Quitar trabajadores importados por error</button>
+          </div>
+        </div>
+        <div style="margin-top:.85rem;padding-top:.65rem;border-top:1px dashed var(--line)">
+          <div style="color:var(--cmd);font-weight:700;font-size:12px;margin-bottom:.4rem">Mudanza de servidor</div>
+          <div class="meta" id="eTareasEstado">Tareas autom&aacute;ticas: leyendo...</div>
+          <div class="row" style="margin-top:.45rem">
+            <button type="button" class="warn" onclick="cambiarTareas(true)">Pausar tareas autom&aacute;ticas</button>
+            <button type="button" class="pri" onclick="cambiarTareas(false)">Reanudar tareas autom&aacute;ticas</button>
+          </div>
+          <div class="grid" style="margin-top:.6rem">
+            <div><label for="eDirDe">direcci&oacute;n vieja de las fotos</label><input id="eDirDe" value="https://plaza-software.jdsistemas.workers.dev"></div>
+            <div><label for="eDirA">direcci&oacute;n nueva</label><input id="eDirA" placeholder="https://api.verticaltech.app"></div>
+          </div>
+          <div class="row" style="margin-top:.45rem">
+            <button type="button" onclick="cambiarDireccion()">Cambiar enlaces de fotos y comprobantes</button>
+          </div>
+        </div>
         <div id="cfgMsj" class="msj"></div>
         <div class="row" style="margin-top:.85rem;justify-content:flex-end">
           <button type="button" onclick="cerrarCfg()">Cancelar</button>
@@ -433,15 +480,28 @@ function setCmd(txt, estado) {
   if (s && estado) s.innerHTML = 'Estado: <b>' + esc(estado) + '</b>';
 }
 
-async function llamar(datos) {
-  const r = await fetch(BASE.replace(/\/+$/, '') + '/api', {
+async function llamarEn(base, dueno, datos) {
+  const r = await fetch(String(base).replace(/\/+$/, '') + '/api', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(Object.assign({ dueno: DUENO }, datos))
+    body: JSON.stringify(Object.assign({ dueno }, datos))
   });
   const j = await r.json().catch(() => ({ ok: false, error: 'Respuesta inválida' }));
   if (!j.ok) throw new Error(j.error || 'Error del servidor');
   return j;
 }
+function llamar(datos) { return llamarEn(BASE, DUENO, datos); }
+
+// Servidores usados (solo la dirección, nunca la clave)
+function servidoresLeer() { try { return JSON.parse(localStorage.getItem('vt_servidores') || '[]'); } catch (e) { return []; } }
+function servidorRecordar(u) {
+  try { const l = [u].concat(servidoresLeer().filter(x => x !== u)).slice(0, 6); localStorage.setItem('vt_servidores', JSON.stringify(l)); } catch (e) {}
+}
+(function () {
+  const l = servidoresLeer();
+  if (/(^|\.)verticaltech\.app$/i.test(location.hostname)) document.getElementById('apiUrl').value = 'https://api.verticaltech.app';
+  else if (l[0]) document.getElementById('apiUrl').value = l[0];
+  document.getElementById('servidoresUsados').innerHTML = l.map(u => `<option value="${esc(u)}">`).join('');
+})();
 
 async function entrar(ev) {
   ev.preventDefault();
@@ -449,16 +509,18 @@ async function entrar(ev) {
   BASE = document.getElementById('apiUrl').value.trim();
   DUENO = document.getElementById('claveDueno').value.trim();
   btn.disabled = true; msj.textContent = 'Verificando credenciales...'; msj.className = 'msj';
-  setCmd('Connect-JDSolution -Verificando', 'conectando...');
+  setCmd('Connect-VerticalTech -Verificando', 'conectando...');
   try {
     const r = await llamar({ action: 'empresas_listar' });
+    servidorRecordar(BASE.replace(/\/+$/, ''));
+    document.querySelector('.statusbar span').textContent = 'Vertical Tech · ' + BASE.replace(/^https?:\/\//, '').replace(/\/+$/, '');
     document.getElementById('loginCard').classList.add('hidden');
     document.getElementById('panel').classList.remove('hidden');
     pintar(r.empresas || []);
     setCmd('Get-Empresas -Todas', 'conectado (' + (r.empresas || []).length + ' empresas)');
   } catch (e) {
     msj.textContent = e.message; msj.className = 'msj err';
-    setCmd('Connect-JDSolution -Modo Administrador', 'error de acceso');
+    setCmd('Connect-VerticalTech -Modo Administrador', 'error de acceso');
   } finally { btn.disabled = false; }
 }
 
@@ -466,7 +528,7 @@ function salir() {
   DUENO = ''; document.getElementById('claveDueno').value = '';
   document.getElementById('panel').classList.add('hidden');
   document.getElementById('loginCard').classList.remove('hidden');
-  setCmd('Connect-JDSolution -Modo Administrador', 'sesión cerrada');
+  setCmd('Connect-VerticalTech -Modo Administrador', 'sesión cerrada');
 }
 
 async function cargar() {
@@ -508,6 +570,7 @@ function pintar(lista) {
       <td><span class="chip ${act ? 'on' : 'off'}">${act ? 'ACTIVA' : 'SUSPENDIDA'}</span></td>
       <td><div class="row">
         <button type="button" onclick="copiarLink('${esc(e.nombre)}','dashboard')">Panel</button>
+        <button type="button" title="Abre el panel con Tiempos y Pago móvil por correo (pide la clave maestra)" onclick="copiarLink('${esc(e.nombre)}','dashboard', true)">Panel dev</button>
         <button type="button" onclick="copiarLink('${esc(e.nombre)}','cuadre')">Ficha</button>
         <button type="button" onclick="copiarBienvenida('${esc(e.nombre)}')">Bienvenida</button>
         <button type="button" class="pri" onclick="abrirCfg('${esc(e.nombre)}')">Config</button>
@@ -530,15 +593,15 @@ async function copiarTexto(txt, aviso) {
   catch (e) { prompt('Copie el texto:', txt); }
 }
 
-function copiarLink(emp, app) {
-  const u = urlApp(emp, app);
+function copiarLink(emp, app, dev) {
+  const u = urlApp(emp, app) + (dev ? '&dev=1' : '');
   setCmd(`Copy-Link -Empresa ${emp} -App ${app}`, 'enlace copiado');
   copiarTexto(u, 'Enlace copiado: <code>' + esc(u) + '</code>');
 }
 
 function copiarBienvenida(emp, claveOpcional) {
   const obj = EMPRESAS.find(x => x.nombre === emp) || { nombre: emp, titulo: emp };
-  const txt = `Bienvenido a *JD Solution* — *${obj.titulo || emp}*\n\n` +
+  const txt = `Bienvenido a *Vertical Tech* — *${obj.titulo || emp}*\n\n` +
     `Panel administrativo:\n${urlApp(emp, 'dashboard')}\n\n` +
     `Ficha de cuadre (tiendas):\n${urlApp(emp, 'cuadre')}\n` +
     (claveOpcional ? `\nClave principal inicial: *${claveOpcional}*\n(Recomendamos cambiarla al ingresar en Claves y permisos).` : `\nIngrese con su clave principal asignada.`);
@@ -586,6 +649,7 @@ async function abrirCfg(empresa) {
   msj.textContent = 'Leyendo configuración de la empresa...'; msj.className = 'msj';
   pintarChecks('e', null);
   dlg.classList.remove('hidden');
+  leerTareas(empresa);
   setCmd(`Get-EmpresaConfig -Slug ${empresa}`, 'leyendo config...');
   try {
     const r = await llamar({ action: 'empresa_config_leer', empresa });
@@ -648,13 +712,159 @@ async function cambiarEstado(empresa, activar) {
   } catch (e) { msj.textContent = e.message; msj.className = 'msj err'; }
 }
 
+// ---------------------------------------------------------------- Mudanza entre servidores
+// Copia exacta por partes: todas las tablas (fotos incluidas). Formato "vertical-tech-respaldo" versión 2.
+async function bajarCopia(base, dueno, empresa, avance) {
+  const idx = await llamarEn(base, dueno, { action: 'empresa_copia', empresa });
+  const out = { formato: 'vertical-tech-respaldo', version: 2, empresa: idx.empresa, nombre: idx.nombre, servidor_version: idx.version,
+                exportado: idx.exportado, origen: String(base).replace(/\/+$/, ''), registro: idx.registro || null, rutas: idx.rutas || [],
+                email_dominio: idx.email_dominio || '', tablas: {} };
+  const total = idx.tablas.reduce((s, t) => s + t.filas, 0);
+  let hechas = 0;
+  for (const t of idx.tablas) {
+    const tab = { cols: null, filas: [] };
+    let desde = 0;
+    for (;;) {
+      const p = await llamarEn(base, dueno, { action: 'empresa_copia', empresa, tabla: t.tabla, desde });
+      tab.cols = p.cols; tab.filas.push(...p.filas); desde = p.hasta; hechas += p.filas.length;
+      if (avance) avance(t.tabla, hechas, total);
+      if (p.fin || !p.filas.length) break;
+    }
+    out.tablas[t.tabla] = tab;
+  }
+  return out;
+}
+async function huellaHex(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+// La misma huella que calcula el servidor (empresa_huella): columnas ordenadas por nombre
+async function huellaArchivo(copia) {
+  const out = {};
+  for (const [t, tab] of Object.entries(copia.tablas)) {
+    const orden = (tab.cols || []).map((c, i) => [c, i]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(x => x[1]);
+    out[t] = { filas: tab.filas.length, huella: await huellaHex(tab.filas.map(f => JSON.stringify(orden.map(i => f[i] === undefined ? null : f[i]))).join('\n')) };
+  }
+  return out;
+}
+function tablaComparacion(columnas, filas) {
+  return `<table><thead><tr><th>Tabla</th>${columnas.map(c => `<th>${esc(c)}</th>`).join('')}<th>Resultado</th></tr></thead><tbody>` +
+    filas.map(f => `<tr><td><code class="slug">${esc(f.tabla)}</code></td>${f.valores.map(v => `<td>${esc(v)}</td>`).join('')}<td><span class="chip ${f.igual ? 'on' : 'off'}">${f.igual ? 'IGUAL' : 'DISTINTA'}</span></td></tr>`).join('') +
+    '</tbody></table>';
+}
+function compararHuellas(nombres, huellas) {
+  const tablas = [...new Set(huellas.flatMap(h => Object.keys(h)))].sort();
+  return tablas.map(t => {
+    const xs = huellas.map(h => h[t] || { filas: 0, huella: '' });
+    // una tabla vacía que no existe en un lado cuenta como igual
+    const igual = xs.every(x => x.filas === xs[0].filas && (x.huella === xs[0].huella || (x.filas === 0 && xs[0].filas === 0)));
+    return { tabla: t, valores: xs.map(x => x.filas.toLocaleString('es-VE') + ' filas'), igual };
+  });
+}
+
+async function restaurarEmpresa(ev) {
+  ev.preventDefault();
+  const btn = document.getElementById('btnRestaurar'), msj = document.getElementById('restMsj'), caja = document.getElementById('restTabla');
+  const archivo = document.getElementById('rArchivo').files[0];
+  const oUrl = document.getElementById('rOrigenUrl').value.trim(), oClave = document.getElementById('rOrigenClave').value.trim();
+  caja.innerHTML = '';
+  if (!archivo) return;
+  let copia;
+  try { copia = JSON.parse(await archivo.text()); } catch (e) { msj.textContent = 'El archivo no es un respaldo válido (JSON dañado).'; msj.className = 'msj err'; return; }
+  if (!copia || copia.formato !== 'vertical-tech-respaldo' || !copia.tablas || !copia.empresa) {
+    msj.textContent = 'Ese archivo no es un respaldo completo (versión 2). Vuelva a pulsar Respaldo en el servidor viejo, ya actualizado.'; msj.className = 'msj err'; return;
+  }
+  const empresa = copia.empresa;
+  const nFilas = Object.values(copia.tablas).reduce((s, t) => s + t.filas.length, 0);
+  if (!confirm(`¿Restaurar "${copia.nombre || empresa}" (${empresa}) en ${BASE}?\n\n${Object.keys(copia.tablas).length} tablas, ${nFilas.toLocaleString('es-VE')} filas, respaldo del ${copia.exportado}.\nSolo funciona si la empresa no existe en este servidor.`)) return;
+  btn.disabled = true; msj.className = 'msj';
+  setCmd(`Restore-Empresa -Slug ${empresa}`, 'restaurando...');
+  const avisos = [];
+  try {
+    await llamar({ action: 'empresa_restaurar', empresa, paso: 'inicio' });
+    let subidas = 0;
+    for (const [t, tab] of Object.entries(copia.tablas)) {
+      let lote = [], tam = 0;
+      const mandar = async () => {
+        const x = await llamar({ action: 'empresa_restaurar', empresa, paso: 'parte', tabla: t, cols: tab.cols, filas: lote });
+        if (x.saltada) avisos.push(`La tabla ${t} no existe en este servidor (se omitió).`);
+        if (x.faltan && x.faltan.length) avisos.push(`${t}: columnas que este servidor no tiene: ${x.faltan.join(', ')}.`);
+        subidas += lote.length; lote = []; tam = 0;
+        msj.textContent = `Subiendo ${t}... ${subidas.toLocaleString('es-VE')} de ${nFilas.toLocaleString('es-VE')} filas`;
+      };
+      for (const f of tab.filas) { lote.push(f); tam += JSON.stringify(f).length; if (tam > 500000) await mandar(); }
+      if (lote.length) await mandar();
+    }
+    await llamar({ action: 'empresa_restaurar', empresa, paso: 'fin', registro: copia.registro, rutas: copia.rutas, email_dominio: copia.email_dominio, origen: copia.origen });
+    msj.textContent = 'Restaurada. Comparando tabla por tabla...';
+    const hArch = await huellaArchivo(copia);
+    const hAqui = (await llamar({ action: 'empresa_huella', empresa })).tablas;
+    const nombres = ['Respaldo', 'Este servidor'], huellas = [hArch, hAqui];
+    if (oUrl && oClave) {
+      msj.textContent = 'Comparando también con el servidor de origen...';
+      huellas.push((await llamarEn(oUrl, oClave, { action: 'empresa_huella', empresa })).tablas); nombres.push('Origen ahora');
+    }
+    const filas = compararHuellas(nombres, huellas);
+    const restoDistinto = filas.filter(f => !f.igual);
+    const arch = compararHuellas(nombres.slice(0, 2), huellas.slice(0, 2)).filter(f => !f.igual);
+    caja.innerHTML = tablaComparacion(nombres, filas);
+    if (arch.length) { msj.textContent = `La copia NO quedó igual al respaldo en ${arch.length} tabla(s). No haga el cambio; avise para revisar.`; msj.className = 'msj err'; }
+    else if (restoDistinto.length) { msj.textContent = `Copia idéntica al respaldo. El origen cambió después del respaldo en ${restoDistinto.length} tabla(s): si va a hacer el cambio, saque un respaldo nuevo cuando nadie esté usando el sistema.`; msj.className = 'msj'; }
+    else { msj.textContent = `Empresa ${empresa} restaurada e idéntica${huellas.length > 2 ? ' al respaldo y al origen' : ' al respaldo'}. Tareas automáticas en pausa.` + (avisos.length ? ' Avisos: ' + avisos.join(' ') : ''); msj.className = 'msj ok'; }
+    setCmd(`Restore-Empresa -Slug ${empresa} # OK`, 'restaurada');
+    await cargar();
+  } catch (e) {
+    msj.textContent = e.message; msj.className = 'msj err';
+    setCmd(`Restore-Empresa -Slug ${empresa} # error`, 'error');
+  } finally { btn.disabled = false; }
+}
+
+async function leerTareas(empresa) {
+  const el = document.getElementById('eTareasEstado');
+  try {
+    const r = await llamar({ action: 'empresa_copia', empresa });
+    const filas = r.tablas.reduce((s, t) => s + t.filas, 0);
+    el.innerHTML = `Tareas automáticas: <span class="chip ${r.pausada ? 'warn' : 'on'}">${r.pausada ? 'EN PAUSA' : 'ACTIVAS'}</span> &middot; ${r.tablas.length} tablas, ${filas.toLocaleString('es-VE')} filas`;
+  } catch (e) { el.textContent = 'Tareas automáticas: ' + e.message; }
+}
+async function cambiarTareas(pausar) {
+  const empresa = document.getElementById('eSlug').value, msj = document.getElementById('cfgMsj');
+  if (!confirm(pausar
+    ? `¿Pausar las tareas automáticas de "${empresa}" en este servidor?\nDeja de mandar avisos de Telegram, tasa del dólar y revisiones. Úselo en el servidor viejo después del cambio.`
+    : `¿Reanudar las tareas automáticas de "${empresa}" en este servidor?\nHágalo solo cuando el sistema ya use este servidor y el viejo esté en pausa, para no mandar avisos repetidos.`)) return;
+  try {
+    await llamar({ action: 'empresa_tareas', empresa, pausar });
+    msj.textContent = pausar ? 'Tareas automáticas en pausa.' : 'Tareas automáticas reanudadas.'; msj.className = 'msj ok';
+    leerTareas(empresa);
+  } catch (e) { msj.textContent = e.message; msj.className = 'msj err'; }
+}
+async function quitarImportados() {
+  const empresa = document.getElementById('eSlug').value, msj = document.getElementById('cfgMsj');
+  if (!confirm(`¿Quitar de "${empresa}" los trabajadores de Plaza Valencia importados por error?\nSolo se quitan los que siguen marcados "Importado de la ficha".`)) return;
+  try {
+    const r = await llamar({ action: 'empresa_quitar_importados', empresa });
+    msj.textContent = r.quitados ? `Listo: se quitaron ${r.quitados} trabajador(es).` : 'No había trabajadores importados por error.'; msj.className = 'msj ok';
+  } catch (e) { msj.textContent = e.message; msj.className = 'msj err'; }
+}
+async function cambiarDireccion() {
+  const empresa = document.getElementById('eSlug').value, msj = document.getElementById('cfgMsj');
+  const de = document.getElementById('eDirDe').value.trim(), a = document.getElementById('eDirA').value.trim();
+  if (!de || !a) { msj.textContent = 'Escriba la dirección vieja y la nueva.'; msj.className = 'msj err'; return; }
+  if (!confirm(`¿Cambiar en "${empresa}" todos los enlaces que empiezan con\n${de}\npor\n${a}?\n\nHágalo después de comparar la copia: cambia los datos.`)) return;
+  try {
+    const r = await llamar({ action: 'empresa_direccion', empresa, de, a });
+    const n = Object.values(r.cambios || {}).reduce((s, x) => s + x, 0);
+    msj.textContent = n ? `Enlaces cambiados en ${n} fila(s): ${Object.keys(r.cambios).join(', ')}.` : 'No había enlaces con esa dirección.'; msj.className = 'msj ok';
+  } catch (e) { msj.textContent = e.message; msj.className = 'msj err'; }
+}
+
 async function respaldar(empresa) {
   const msj = document.getElementById('listaMsj');
   msj.textContent = `Generando respaldo de ${empresa}...`; msj.className = 'msj';
   setCmd(`Export-Respaldo -Empresa ${empresa}`, 'respaldando...');
   try {
-    const r = await llamar({ action: 'empresa_respaldo', empresa });
-    const blob = new Blob([JSON.stringify(r.respaldo)], { type: 'application/json' });
+    const copia = await bajarCopia(BASE, DUENO, empresa, (t, n, total) => { msj.textContent = `Respaldando ${empresa}: ${t}... ${n.toLocaleString('es-VE')} de ${total.toLocaleString('es-VE')} filas`; });
+    const blob = new Blob([JSON.stringify(copia)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

@@ -1,7 +1,7 @@
 {
-  "name": "JD Solution · Consola de clientes",
-  "short_name": "JD Consola",
-  "description": "Administración multiempresa de JD Solution",
+  "name": "Vertical Tech · Consola de clientes",
+  "short_name": "VT Consola",
+  "description": "Administración multiempresa de Vertical Tech",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
