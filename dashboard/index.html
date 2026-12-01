@@ -3593,6 +3593,10 @@
             </select>
         </div>
         <div class="solo-graficos">
+            <label for="fDia">Día</label>
+            <select id="fDia" onchange="diaGrafElegido(this.value)"><option value="">Toda la semana</option></select>
+        </div>
+        <div class="solo-graficos">
             <label for="fSemanas">Semanas en la tendencia</label>
             <select id="fSemanas" onchange="cambioDeRango()">
                 <option value="2" selected>2 semanas</option>
@@ -10305,7 +10309,7 @@ function revisarPagos(forzar) {
         // Caja abierta desde Gráficos: la lista de la ventana es la del desglose (semana y estado); la elegida no se va aunque cambie su estado
         if (cuaDesdeGraf && modoCuadre === 'graficos') {
             const g = cuaDesdeGraf;
-            return cajasDeSemana(g.semana).filter(x => !g.estado || x.c.estado === g.estado || x.f.fila === seleccion)
+            return cajasDeSemana(g.semana, g.dia).filter(x => !g.estado || x.c.estado === g.estado || x.f.fila === seleccion)
                 .sort((a, b) => a.f.fecha.localeCompare(b.f.fecha) || a.f.tienda.localeCompare(b.f.tienda) || (ORDEN_TURNO[a.f.turno.trim()] ?? 9) - (ORDEN_TURNO[b.f.turno.trim()] ?? 9));
         }
         const fechas = fechasSeleccionadas();
@@ -10660,13 +10664,31 @@ function revisarPagos(forzar) {
     function moverSemana(n) {
         const nueva = sumarDias(semanaSel, 7 * n);
         if (nueva > inicioSemana(fechaLocalHoy())) return;
-        semanaSel = nueva;
+        semanaSel = nueva; diaGraf = '';
         cambioDeRango();
     }
     function irASemanaActual() {
-        semanaSel = inicioSemana(fechaLocalHoy());
+        semanaSel = inicioSemana(fechaLocalHoy()); diaGraf = '';
         cambioDeRango();
     }
+
+    // (01/12) Filtro por DÍA en Gráficos: la torta y el desglose muestran solo ese día de la semana elegida
+    // (la tendencia sigue siendo por semanas). Al cambiar de semana vuelve a "Toda la semana".
+    let diaGraf = '';
+    function diaGrafElegido(v) { diaGraf = v; renderGraficos(); }
+    function pintarDiasGraf() {
+        const sel = document.getElementById('fDia'), hoy = fechaLocalHoy();
+        if (diaGraf && (diaGraf < semanaSel || diaGraf > sumarDias(semanaSel, 6))) diaGraf = '';
+        let html = '<option value="">Toda la semana</option>';
+        for (let i = 0; i < 7; i++) {
+            const d = sumarDias(semanaSel, i);
+            if (d > hoy) break;
+            html += `<option value="${d}">${diaSemana(d)} ${fechaCorta(d)}</option>`;
+        }
+        sel.innerHTML = html;
+        sel.value = diaGraf;
+    }
+    const textoPeriodoGraf = () => diaGraf ? `del ${diaSemana(diaGraf).toLowerCase()} ${fechaBonita(diaGraf)}` : `de la semana ${textoSemana(semanaSel, false)}`;
 
     // Semanas que muestra la tendencia: la seleccionada queda en el centro (sin pasar de la semana actual)
     function ventanaTendencia() {
@@ -10683,9 +10705,9 @@ function revisarPagos(forzar) {
     }
 
     // Cajas de una semana con el filtro de tienda (el de estado se aplica solo al desglose)
-    function cajasDeSemana(inicio) {
+    function cajasDeSemana(inicio, dia) {
         const fin = sumarDias(inicio, 6);
-        return filas.filter(f => f.fecha >= inicio && f.fecha <= fin && pasaFiltroBase(f))
+        return filas.filter(f => f.fecha >= inicio && f.fecha <= fin && (!dia || f.fecha === dia) && pasaFiltroBase(f))
                     .map(f => ({ f, c: calcular(f) }));
     }
 
@@ -10699,6 +10721,7 @@ function revisarPagos(forzar) {
         document.getElementById('semanaTitulo').textContent = 'Semana ' + textoSemana(semanaSel, true);
         document.getElementById('btnSemSig').disabled = semanaSel >= inicioSemana(fechaLocalHoy());
         document.getElementById('btnSemHoy').disabled = semanaSel === inicioSemana(fechaLocalHoy());
+        pintarDiasGraf();
         renderTorta();
         renderGrafico();
         renderDesglose();
@@ -10708,10 +10731,10 @@ function revisarPagos(forzar) {
     // TORTA DE LA SEMANA SELECCIONADA
     // ==========================================
     function renderTorta() {
-        const cont = contarEstados(cajasDeSemana(semanaSel));
+        const cont = contarEstados(cajasDeSemana(semanaSel, diaGraf));
         const estadoFiltro = document.getElementById('fEstado').value;
         const conSis = cont.total - cont['st-pend'];
-        document.getElementById('tortaSub').textContent = `${textoFiltroBase()} · ` +
+        document.getElementById('tortaSub').textContent = `${textoFiltroBase()} · ` + (diaGraf ? `${diaSemana(diaGraf)} ${fechaBonita(diaGraf)} · ` : '') +
             (conSis ? `${Math.round(100 * cont['st-ok'] / conSis)}% cuadran (de las que tienen sistema)` : 'sin cajas con sistema cargado') +
             ' · Haga clic para ver las cajas.';
 
@@ -10786,18 +10809,18 @@ function revisarPagos(forzar) {
         if (!desgloseAbierto) return;
 
         const estado = document.getElementById('fEstado').value;
-        const lista = cajasDeSemana(semanaSel)
+        const lista = cajasDeSemana(semanaSel, diaGraf)
             .filter(x => !estado || x.c.estado === estado)
             .sort((a, b) => a.f.fecha.localeCompare(b.f.fecha) || a.f.tienda.localeCompare(b.f.tienda) ||
                             (ORDEN_TURNO[a.f.turno.trim()] ?? 9) - (ORDEN_TURNO[b.f.turno.trim()] ?? 9));
 
-        document.getElementById('desgloseTitulo').textContent = `Cajas de la semana ${textoSemana(semanaSel, false)} (${lista.length})`;
+        document.getElementById('desgloseTitulo').textContent = `Cajas ${textoPeriodoGraf()} (${lista.length})`;
         document.getElementById('desgloseSub').textContent =
             `Filtros: ${textoFiltroBase()} · ${estado ? TEXTO_ESTADO[estado] : 'todos los estados'}. ` +
             'Cámbielos arriba para ver todo o segmentar. Haga clic en una caja para abrirla.';
 
         if (!lista.length) {
-            document.getElementById('desgloseTabla').innerHTML = '<div class="empty">No hay cajas para estos filtros en esta semana.</div>';
+            document.getElementById('desgloseTabla').innerHTML = `<div class="empty">No hay cajas para estos filtros ${diaGraf ? 'en ese día' : 'en esta semana'}.</div>`;
             return;
         }
         let html = `<table><thead><tr>
@@ -10841,7 +10864,7 @@ function revisarPagos(forzar) {
     function abrirCaja(fila) {
         const f = filas.find(x => x.fila === fila);
         if (!f) return;
-        if (modoCuadre === 'graficos') { cuaDesdeGraf = { semana: semanaSel, estado: document.getElementById('fEstado').value }; seleccionar(fila); return; }
+        if (modoCuadre === 'graficos') { cuaDesdeGraf = { semana: semanaSel, dia: diaGraf, estado: document.getElementById('fEstado').value }; seleccionar(fila); return; }
         fechasSel = [f.fecha]; pintarFechas();
         document.getElementById('fEstado').value = '';
         seleccion = fila;
@@ -11529,7 +11552,7 @@ function revisarPagos(forzar) {
 
     // Clic en una barra: esa semana pasa a la torta y se abre su desglose
     function irASemana(s) {
-        semanaSel = s.inicio;
+        semanaSel = s.inicio; diaGraf = '';
         desgloseAbierto = true;
         ocultarTooltip();
         cambioDeRango();

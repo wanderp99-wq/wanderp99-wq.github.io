@@ -1375,84 +1375,105 @@
         if (cajasLocal(local) > 1 && !cajaActual()) asignarCaja(local, '');
     }
 
-    // --- Dejé para: [{ caja, bs, usd }]; null = todo para la caja de este equipo
-    let repartoDeje = (() => { try { return JSON.parse(localStorage.getItem('caja_reparto') || 'null'); } catch (e) { return null; } })();
-    function repartoGuardar() { try { if (repartoDeje) localStorage.setItem('caja_reparto', JSON.stringify(repartoDeje)); else localStorage.removeItem('caja_reparto'); } catch (e) {} }
+    // --- (30/11) Dejé para, CADA MONEDA POR SU LADO: { bs: { caja: monto }, usd: { caja: monto } }. Con varias cajas, la casilla
+    // "Dejé para Caja" se toca (como Envío) y se abre una ventana con una fila por caja; la SUMA de las cajas llena la casilla.
+    let repartoDeje = (() => { try { const r = JSON.parse(localStorage.getItem('caja_reparto2') || 'null'); return r && typeof r === 'object' && !Array.isArray(r) ? r : null; } catch (e) { return null; } })();
+    function repartoGuardar() { try { if (repartoDeje) localStorage.setItem('caja_reparto2', JSON.stringify(repartoDeje)); else localStorage.removeItem('caja_reparto2'); localStorage.removeItem('caja_reparto'); } catch (e) {} }
     const repN = v => Math.round((parseFloat(v) || 0) * 100) / 100;
     const repFmt = (n, m) => (m === 'usd' ? '$ ' : 'Bs ') + Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    // Lo que se deja en total (Bs, $) y el reparto que va con la ficha
-    const dejeTotal = () => ({ bs: repN(document.getElementById('bsDeje').value), usd: repN(document.getElementById('divDeje').value) });
-    function repartoActual() {
-        const c = cajaActual() || 1, t = dejeTotal();
-        return repartoDeje && repartoDeje.length ? repartoDeje : [{ caja: c, bs: t.bs, usd: t.usd }];
+    const REP_CAMPO = { bs: 'bsDeje', usd: 'divDeje' }, REP_TXT = { bs: 'repartoBsTxt', usd: 'repartoUsdTxt' };
+    const repVarias = () => cajasLocal(document.getElementById('tienda').value) > 1;
+    const repSuma = o => Math.round(Object.values(o || {}).reduce((a, v) => a + repN(v), 0) * 100) / 100;
+    // Lo repartido de una moneda: lo guardado o, si no se abrió la ventana, todo lo de la casilla para esta caja
+    function repartoDe(m) {
+        const r = repartoDeje && repartoDeje[m];
+        if (r && Object.keys(r).length) return r;
+        const v = repN(document.getElementById(REP_CAMPO[m]).value);
+        return v > 0 ? { [cajaActual() || 1]: v } : {};
     }
-    // ¿El reparto suma lo que dice "Dejé"? Devuelve el problema o ''
+    // ¿Lo repartido suma lo de la casilla? (solo si alguien cambió la casilla por otro lado)
     function repartoProblema() {
-        if (cajasLocal(document.getElementById('tienda').value) <= 1 || !repartoDeje) return '';
-        const t = dejeTotal(), s = repartoDeje.reduce((a, r) => ({ bs: a.bs + repN(r.bs), usd: a.usd + repN(r.usd) }), { bs: 0, usd: 0 });
+        if (!repVarias()) return '';
         const mal = [];
-        if (Math.abs(s.bs - t.bs) > 0.009) mal.push(`en Bs repartió ${repFmt(s.bs, 'bs')} y dejó ${repFmt(t.bs, 'bs')}`);
-        if (Math.abs(s.usd - t.usd) > 0.009) mal.push(`en $ repartió ${repFmt(s.usd, 'usd')} y dejó ${repFmt(t.usd, 'usd')}`);
+        ['bs', 'usd'].forEach(m => {
+            const r = repartoDeje && repartoDeje[m];
+            if (!r || !Object.keys(r).length) return;
+            const s = repSuma(r), v = repN(document.getElementById(REP_CAMPO[m]).value);
+            if (Math.abs(s - v) > 0.009) mal.push(`en ${m === 'usd' ? '$' : 'Bs'} las cajas suman ${repFmt(s, m)} y la casilla dice ${repFmt(v, m)}`);
+        });
         return mal.join('; ');
     }
-    function repartoPintar() {
-        const varias = cajasLocal(document.getElementById('tienda').value) > 1, mal = repartoProblema(), c = cajaActual();
+    // La casilla "Dejé": con varias cajas se toca para repartir (no se escribe directo); con una caja, como siempre
+    function repartoCasillas() {
+        const varias = repVarias();
         ['bs', 'usd'].forEach(m => {
-            const el = document.getElementById(m === 'bs' ? 'repartoBsTxt' : 'repartoUsdTxt');
+            const el = document.getElementById(REP_CAMPO[m]);
             if (!el) return;
-            if (!varias) { el.innerHTML = ''; return; }
-            const partes = repartoDeje ? repartoDeje.filter(r => repN(r[m]) > 0).map(r => `Caja ${r.caja}: ${repFmt(r[m], m)}`) : [];
-            el.innerHTML = `${repartoDeje ? (partes.join(' · ') || 'Nada repartido') : `Para la Caja ${c || '?'} (esta caja)`}
-                · <a href="#" onclick="abrirReparto();return false">${repartoDeje ? 'Cambiar reparto' : 'Repartir entre cajas'}</a>
-                ${mal ? `<br><span style="color:var(--danger,#dc2626)">No cuadra: ${mal}</span>` : ''}`;
+            if (varias && !el.dataset.reparto) {
+                el.dataset.reparto = '1'; el.readOnly = true; el.classList.add('campo-desglose');
+                el.dataset.phAntes = el.placeholder; el.placeholder = 'Toque para repartir entre cajas';
+                el.onclick = () => abrirReparto(m);
+                el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirReparto(m); } };
+            } else if (!varias && el.dataset.reparto) {
+                delete el.dataset.reparto; el.readOnly = false; el.classList.remove('campo-desglose');
+                el.placeholder = el.dataset.phAntes || el.placeholder; el.onclick = null; el.onkeydown = null;
+            }
         });
     }
-    function abrirReparto() {
-        const local = document.getElementById('tienda').value, n = cajasLocal(local), c = cajaActual() || 1, t = dejeTotal();
-        const act = {}; repartoActual().forEach(r => { act[r.caja] = r; });
+    function repartoPintar() {
+        repartoCasillas();
+        const varias = repVarias(), mal = repartoProblema();
+        ['bs', 'usd'].forEach(m => {
+            const el = document.getElementById(REP_TXT[m]);
+            if (!el) return;
+            if (!varias) { el.innerHTML = ''; return; }
+            const partes = Object.entries(repartoDe(m)).filter(([, v]) => repN(v) > 0).sort((a, b) => a[0] - b[0]).map(([k, v]) => `Caja ${k}: ${repFmt(v, m)}`);
+            el.innerHTML = (partes.join(' · ') || '') + (mal && mal.indexOf(m === 'usd' ? 'en $' : 'en Bs') === 0 ? `<br><span style="color:var(--danger,#dc2626)">No cuadra: ${mal}</span>` : '');
+        });
+    }
+    function abrirReparto(m) {
+        const local = document.getElementById('tienda').value, n = cajasLocal(local), c = cajaActual() || 1, sim = m === 'usd' ? '$' : 'Bs';
+        const campo = document.getElementById(REP_CAMPO[m]), act = repartoDe(m);
         const fondo = document.createElement('div');
         fondo.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
         const celda = 'padding:5px 6px;vertical-align:middle';
-        fondo.innerHTML = `<form class="mf-caja" style="box-shadow:0 10px 30px var(--shadow);width:min(520px,100%);max-height:92vh;overflow:auto;box-sizing:border-box">
-            <h3 style="margin-top:0">¿Para qué caja deja el fondo?</h3>
-            <p class="selector-sub">Dejó ${repFmt(t.bs, 'bs')} y ${repFmt(t.usd, 'usd')}. Escriba cuánto queda para cada caja del próximo turno.</p>
-            <table style="width:100%;border-collapse:collapse"><tr><th style="${celda};text-align:left">Caja</th><th style="${celda}">Bs</th><th style="${celda}">$</th></tr>
+        fondo.innerHTML = `<form class="mf-caja" style="box-shadow:0 10px 30px var(--shadow);width:min(440px,100%);max-height:92vh;overflow:auto;box-sizing:border-box">
+            <h3 style="margin-top:0">Dejé para caja (${sim})</h3>
+            <p class="selector-sub">Escriba cuánto deja para cada caja del próximo turno.</p>
+            <table style="width:100%;border-collapse:collapse">
                 ${Array.from({ length: n }, (_, i) => i + 1).map(k => `<tr><td style="${celda};white-space:nowrap"><b>Caja ${k}</b>${k === c ? ' <small>(esta)</small>' : ''}</td>
-                    <td style="${celda}"><input type="number" min="0" step="0.01" data-caja="${k}" data-m="bs" value="${act[k] && repN(act[k].bs) ? repN(act[k].bs) : ''}" placeholder="0,00" style="width:100%;box-sizing:border-box"></td>
-                    <td style="${celda}"><input type="number" min="0" step="0.01" data-caja="${k}" data-m="usd" value="${act[k] && repN(act[k].usd) ? repN(act[k].usd) : ''}" placeholder="0,00" style="width:100%;box-sizing:border-box"></td></tr>`).join('')}
+                    <td style="${celda};width:58%"><input type="number" min="0" step="0.01" data-caja="${k}" value="${repN(act[k]) ? repN(act[k]) : ''}" placeholder="0,00 ${sim}" style="width:100%;box-sizing:border-box"></td></tr>`).join('')}
             </table>
-            <div class="rep-suma" style="margin:12px 0 4px;border-top:1px solid var(--border);padding-top:10px"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 4px;font-size:1.15rem;border-top:1px solid var(--border);padding-top:10px">
+                <span>Total que deja</span><b class="rep-total" style="color:var(--total-value)"></b></div>
             <div class="asis-acciones"><button type="button" class="btn-gris">Cancelar</button>
-                <button type="submit" class="btn-add" style="margin-top:0">Guardar reparto</button></div></form>`;
+                <button type="submit" class="btn-add" style="margin-top:0">Usar este total</button></div></form>`;
         const f = fondo.querySelector('form');
-        const leer = () => { const p = {}; f.querySelectorAll('[data-caja]').forEach(i => { const k = Number(i.dataset.caja); p[k] = p[k] || { caja: k, bs: 0, usd: 0 }; p[k][i.dataset.m] = Math.max(0, repN(i.value)); });
-                             return Object.values(p).filter(r => r.bs > 0 || r.usd > 0); };
-        const suma = l => l.reduce((a, r) => ({ bs: a.bs + r.bs, usd: a.usd + r.usd }), { bs: 0, usd: 0 });
-        const pintar = () => { const s = suma(leer()), okBs = Math.abs(s.bs - t.bs) < 0.01, okUsd = Math.abs(s.usd - t.usd) < 0.01;
-            f.querySelector('.rep-suma').innerHTML = `Repartido: <b style="color:${okBs ? 'inherit' : 'var(--danger,#dc2626)'}">${repFmt(s.bs, 'bs')}</b> de ${repFmt(t.bs, 'bs')} ·
-                <b style="color:${okUsd ? 'inherit' : 'var(--danger,#dc2626)'}">${repFmt(s.usd, 'usd')}</b> de ${repFmt(t.usd, 'usd')}`; };
+        const leer = () => { const o = {}; f.querySelectorAll('[data-caja]').forEach(i => { const v = Math.max(0, repN(i.value)); if (v > 0) o[i.dataset.caja] = v; }); return o; };
+        const pintar = () => { f.querySelector('.rep-total').textContent = repFmt(repSuma(leer()), m); };
         f.addEventListener('input', pintar);
-        const cerrar = () => fondo.remove();
+        const cerrar = () => { fondo.remove(); campo.focus(); };
         f.querySelector('.btn-gris').addEventListener('click', cerrar);
         fondo.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
         f.addEventListener('submit', e => {
             e.preventDefault();
-            const l = leer(), s = suma(l);
-            if (Math.abs(s.bs - t.bs) >= 0.01 || Math.abs(s.usd - t.usd) >= 0.01) { alert('El reparto debe sumar exactamente lo que dejó: ' + repFmt(t.bs, 'bs') + ' y ' + repFmt(t.usd, 'usd') + '.'); return; }
-            // Todo para esta misma caja = sin reparto
-            repartoDeje = (l.length === 0 || (l.length === 1 && l[0].caja === c)) ? null : l;
+            const o = leer(), total = repSuma(o);
+            repartoDeje = Object.assign({}, repartoDeje || {}, { [m]: o });
+            campo.value = total ? String(total) : '';
+            campo.dispatchEvent(new Event('input', { bubbles: true }));   // recalcula la ficha y guarda el borrador
             repartoGuardar(); repartoPintar();
             if (typeof guardarBorrador === 'function') guardarBorrador();
             cerrar();
         });
         document.body.appendChild(fondo); pintar();
-        setTimeout(() => { const i = f.querySelector('[data-caja]'); if (i) i.focus(); }, 50);
+        setTimeout(() => { const i = f.querySelector(`[data-caja="${c}"]`) || f.querySelector('[data-caja]'); if (i) { i.focus(); i.select && i.select(); } }, 50);
     }
     ['bsDeje', 'divDeje'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => repartoPintar()); });
-    // Lo que viaja con la ficha (solo si el local tiene varias cajas)
+    // Lo que viaja con la ficha (solo si el local tiene varias cajas): [{ caja, bs, usd }] uniendo las dos monedas
     function cajaParaEnviar() {
-        if (cajasLocal(document.getElementById('tienda').value) <= 1) return {};
-        return { caja: cajaActual(), dejePara: repartoActual().map(r => ({ caja: r.caja, bs: repN(r.bs), usd: repN(r.usd) })).filter(r => r.bs > 0 || r.usd > 0) };
+        if (!repVarias()) return {};
+        const rb = repartoDe('bs'), ru = repartoDe('usd'), cajas = [...new Set(Object.keys(rb).concat(Object.keys(ru)))].map(Number).sort((a, b) => a - b);
+        return { caja: cajaActual(), dejePara: cajas.map(k => ({ caja: k, bs: repN(rb[k]), usd: repN(ru[k]) })).filter(r => r.bs > 0 || r.usd > 0) };
     }
 
     async function cambiarFecha() {
