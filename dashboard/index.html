@@ -153,6 +153,9 @@
         .efe-ico:hover { background: var(--list-bg); } .efe-c { text-align: center !important; } .efe-e { font-size: .62rem; color: var(--text-muted); margin-left: .12rem; font-weight: 700; }
         .efe-falta { color: var(--text-muted); } .efe-tipo { margin-right: .35rem; }
         /* Fecha atrasada (07/11): etiqueta bajo la fecha y aviso con la clave en el formulario */
+        /* (01/12) Impresión en este equipo: documento y su papel, uno por fila (en teléfono, uno debajo del otro) */
+        .impr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10.5rem, 14rem); gap: .55rem .8rem; align-items: center; margin: .8rem 0; }
+        @media (max-width: 520px) { .impr-grid { grid-template-columns: 1fr; gap: .2rem; } .impr-grid select { margin-bottom: .45rem; } }
         /* (01/12) Sin nowrap: en una columna angosta (Fecha) se montaba sobre la columna de al lado; ahora parte en líneas dentro de su celda */
         .chip.efe-atraso { display: table; margin-top: .25rem; font-size: .64rem; line-height: 1.2; padding: .1rem .3rem; white-space: nowrap; text-align: center; max-width: 100%; border-radius: 6px; }
         .efe-fecha-clave { margin: .5rem 0 .25rem; } .efe-fecha-clave .banner { margin: 0 0 .5rem; } .efe-fecha-clave .bsr-clave { max-width: 360px; }
@@ -9393,7 +9396,7 @@ function revisarPagos(forzar) {
     const NAV_ICO = {
         inicio: navSvg('M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6'), x: navSvg('M6 6l12 12M18 6 6 18'), flecha: navSvg('m6 9 6 6 6-6'),
         estrella: navSvg('M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z'),
-        reloj: navSvg('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'), salir: navSvg('M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10'),
+        reloj: navSvg('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'), impresora: navSvg('M6 9V3h12v6M6 17H4V9h16v8h-2M7 14h10v7H7z'), salir: navSvg('M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10'),
         llave: navSvg('M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM10.8 12.2 20 3M17 6l3 3M14 9l2 2'),
         empresa: navSvg('M3 21h18M5 21V7l7-4 7 4v14M9 9h2M13 9h2M9 13h2M13 13h2M9 17h6'),
         lado: navSvg('M4 5h16v14H4zM9 5v14'),
@@ -9536,6 +9539,7 @@ function revisarPagos(forzar) {
             <div class="mt-pie">
                 ${CF_SOLO && esPrincipal ? `<button type="button" class="mt-item" onclick="navCajon = false; navPintarTodo(); miEmpAbrirModal()">${NAV_ICO.empresa}<span class="mt-t">Mi empresa</span></button>` : ''}
                 ${esPrincipal ? `<button type="button" class="mt-item${actual === 'admin' ? ' activo' : ''}" onclick="irA('admin')">${NAV_ICO.llave}<span class="mt-t">Claves y permisos</span></button>` : ''}
+                <button type="button" class="mt-item" onclick="navCajon = false; navPintarTodo(); imprConfigurar()">${NAV_ICO.impresora}<span class="mt-t">Impresión</span></button>
                 ${modoDev() ? `<button type="button" class="mt-item" onclick="navCajon = false; navPintarTodo(); verTiempos()">${NAV_ICO.reloj}<span class="mt-t">Tiempos de respuesta</span></button>` : ''}
                 <button type="button" class="mt-item mt-salir" onclick="cerrarSesion()">${NAV_ICO.salir}<span class="mt-t">Salir</span></button>
                 <div style="padding:.45rem .85rem .15rem;font-size:.72rem;color:var(--muted);opacity:.75">Vertical Tech · v1.116</div>
@@ -13853,6 +13857,14 @@ function revisarPagos(forzar) {
     // VALIDAR PAGOS - FASE 1: CARGA DE MOVIMIENTOS BANCARIOS
     // ==========================================
     const TITULARES_PAGO = CF_SOLO ? ['Empresa'] : ['Plaza Valencia', 'Junior Lanz', 'Raimary Quintero', 'Lisbeth Perez'];   // (30/11) clientes: sin nombres de Plaza Valencia
+    // (02/12) Los titulares para elegir al cargar un estado de cuenta: los de siempre + los de "Listas de la ficha" (pago móvil y TDD,
+    // donde también caen las personas agregadas en Cuentas de Pago Móvil) + los ya usados en cuentas cargadas. Antes era solo la lista
+    // fija: una persona nueva de pago móvil no aparecía para elegirla.
+    function titularesPago() {
+        const l = [].concat(TITULARES_PAGO, (CUA_LISTAS.pm || {}).titular || [], (CUA_LISTAS.tdd || {}).titular || [], (pagCuentas || []).map(c => c.titular));
+        const vistos = new Set();
+        return l.map(t => String(t || '').trim()).filter(t => t && t !== 'Empresa' || (t === 'Empresa' && CF_SOLO)).filter(t => { const k = t.toLowerCase(); return !vistos.has(k) && vistos.add(k); });
+    }
     const TIPOS_MOV = { PAGO_MOVIL: 'Pago móvil', LOTE: 'Lote TDD', COMISION: 'Comisión', OTRO_CREDITO: 'Otro crédito', OTRO_DEBITO: 'Otro débito' };
     let pagCuentas = [];          // [{ banco, cuenta, titular }]
     let pagPrevias = [];          // archivos leídos que aún no se guardan
@@ -14911,7 +14923,7 @@ function revisarPagos(forzar) {
         if (sel.has(3)) partes.push(`<h2>3. Variedad (${avisos.length})</h2><ul>${avisos.map(a => `<li><b>${esc(a.titulo || '')}</b> ${esc(a.texto)}</li>`).join('') || '<li>Sin avisos</li>'}</ul>`);
         const w = window.open('', '_blank');
         if (!w) { alert('El navegador bloqueó la ventana para imprimir. Permita las ventanas emergentes.'); return; }
-        w.document.write(mediaCarta(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Requerimiento ${esc(local)} ${fechaBonita(semana)}</title>
+        w.document.write(imprPagina(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Requerimiento ${esc(local)} ${fechaBonita(semana)}</title>
             <style>@page{size:letter;margin:9mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:10.5px;margin:0;color:#111}
             h1{font-size:14px;margin:0 0 2px}h2{font-size:12px;margin:10px 0 3px;padding-bottom:2px;border-bottom:1.5px solid #111}p{margin:0 0 4px;color:#444;font-size:10px}
             table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{page-break-inside:avoid}
@@ -14925,7 +14937,7 @@ function revisarPagos(forzar) {
             <p>Semana del ${fechaBonita(semana)} al ${fechaBonita(sumarDias(semana, 6))} · ${dias} días de venta · impreso ${new Date().toLocaleString('es-VE')}</p>
             ${partes.join('')}
             ${sel.has(1) ? '<div class="firmas"><span>Despachado por</span><span>Recibido por</span></div>' : ''}
-            <script>window.onload=function(){window.print()}<\/script></body></html>`));
+            <script>window.onload=function(){window.print()}<\/script></body></html>`, 'requerimiento'));
         w.document.close();
     }
 
@@ -15822,9 +15834,9 @@ function revisarPagos(forzar) {
             .chip.st-pend{background:#eef1f5;color:#475569}.chip.st-sobra{background:#f6ebe1;color:#b45309}
             .chip.st-ok{background:#e3f1ec;color:#047857}.hor-doble{font-style:normal;font-weight:700;color:#047857;font-size:8.5px;margin-left:3px}.hor-vacio{color:#94a3b8}.hor-tarde{font-style:normal;font-weight:700;color:#b91c1c;font-size:8.5px;margin-left:3px}
             .req-acciones,body>.nota,.hor-card>.nota{display:none}`;
-        w.document.write(mediaCarta(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Horarios por local</title><style>${estilos}</style></head><body>
+        w.document.write(imprPagina(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Horarios por local</title><style>${estilos}</style></head><body>
             <h1>Horario por departamento · ${fechaBonita(asisgDatos.desde)} al ${fechaBonita(asisgDatos.hasta)}</h1>${asisgHorarios()}
-            <script>window.onload=function(){window.print()}<\/script></body></html>`, 0.77));
+            <script>window.onload=function(){window.print()}<\/script></body></html>`, 'horarios'));
         w.document.close();
     }
     // Repinta un bloque sin que la pantalla salte: conserva el desplazamiento (vertical y horizontal) de la página, del bloque y de cada
@@ -17336,7 +17348,7 @@ function revisarPagos(forzar) {
                 <td class="i">${p.pagado ? `Pagado ${fechaBonita(p.fechaPago)}${p.referencia ? '<small>ref. ' + esc(p.referencia) + '</small>' : ''}` : 'Por pagar'}</td><td class="i"><div class="firma">&nbsp;</div></td></tr>`).join('')}
             </tbody><tfoot><tr><td class="i" colspan="4">Total · ${ps.length} trabajador(es)</td><td>${fmt(s('generado'))}</td><td>${fmt(s('descontado'))}</td><td>${fmt(s('neto'))}</td><td></td><td>${s('netoBs') ? fmt(s('netoBs')) : '—'}</td><td class="i" colspan="2">${ps.filter(p => p.pagado).length} de ${ps.length} pagados</td></tr></tfoot></table>
             <div class="pie">Impreso el ${new Date().toLocaleString('es-VE')} · ${esc(nombreUsuario || '')}</div></body></html>`;
-        html = mediaCarta(html, 0.77);
+        html = imprPagina(html, 'nomina');
         let fr = document.getElementById('nomImprimeMarco'); if (fr) fr.remove();
         fr = document.createElement('iframe'); fr.id = 'nomImprimeMarco'; fr.setAttribute('aria-hidden', 'true'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
         document.body.appendChild(fr);
@@ -20410,7 +20422,7 @@ function revisarPagos(forzar) {
         fr = document.createElement('iframe'); fr.id = 'cxpImprimeMarco'; fr.setAttribute('aria-hidden', 'true');
         fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
         document.body.appendChild(fr);
-        const w = fr.contentWindow; w.document.open(); w.document.write(mediaCarta(html)); w.document.close();
+        const w = fr.contentWindow; w.document.open(); w.document.write(imprPagina(html, 'cxp')); w.document.close();
         setTimeout(() => { try { w.focus(); w.print(); } catch (e) { mostrarBanner('No se pudo abrir la impresión: ' + e.message, 'error'); } }, 200);
     }
     async function cxpImprimirPago(pid) {
@@ -21184,8 +21196,8 @@ function revisarPagos(forzar) {
             <div class="nota alm-tienda-aviso" id="almTiendaAviso"></div>
             <label for="almComentario">Comentario <small>(opcional, sale en la nota)</small></label><input type="text" id="almComentario" autocomplete="off" maxlength="300" placeholder="Ej.: entregar en la mañana">
             <div class="alm-cond" id="almCondCaja">
-                <label class="interruptor"><input type="checkbox" id="almCredito" onchange="document.getElementById('almDiasCaja').classList.toggle('hidden', !this.checked)"><span class="sw-pista"></span> A crédito</label>
-                <div id="almDiasCaja" class="hidden"><label for="almDias">Días de crédito</label><input type="number" id="almDias" step="1" min="0" max="120" value="7"></div>
+                <div id="almDiasCaja"><label for="almDias">Días para pagar <small>(0 = el mismo día)</small></label><input type="number" id="almDias" step="1" min="0" max="120" value="0"></div>
+                <div class="nota" style="margin:.35rem 0 0">Queda en <b>Cuentas por cobrar</b> a nombre del cliente. Si paga en el momento, el pago se registra allí.</div>
             </div>
             <div class="alm-resumen">
                 <div><span>Subtotal</span><b>$ ${fmt(sub)}</b></div>
@@ -21224,12 +21236,11 @@ function revisarPagos(forzar) {
         const c = almDatos.clientes.find(x => x.id === id), inp = document.getElementById('almCliBus');
         if (inp && c) inp.value = c.nombre;
         almCliPintar();
-        if (c && c.dias > 0) { const d = document.getElementById('almDias'); if (d) d.value = c.dias; }   // sus días de crédito habituales
+        { const d = document.getElementById('almDias'); if (d) d.value = c && c.dias > 0 ? c.dias : 0; }   // sus días para pagar habituales (o el mismo día)
         // Una tienda no compra a crédito: su nota es gasto de la tienda
         const tienda = c && c.tipo === 'Tienda', cond = document.getElementById('almCondCaja'), av = document.getElementById('almTiendaAviso');
         if (cond) cond.classList.toggle('hidden', tienda);
         if (av) av.innerHTML = tienda ? `Se registra como <b>gasto de la tienda ${esc(c.local)}</b> (la misma cuenta de los gastos de la ficha) y entra en la inversión semanal de la tienda.` : '';
-        if (tienda) { const cr = document.getElementById('almCredito'); if (cr) cr.checked = false; }
         document.getElementById('almBtnEmitir').focus();
     }
     function almNuevoCliente() {
@@ -21257,8 +21268,9 @@ function revisarPagos(forzar) {
         ev.preventDefault();
         const err = document.getElementById('almTotError'), btn = document.getElementById('almBtnEmitir');
         if (!almCliSel) { err.textContent = 'Elija el cliente (escriba el nombre, flechas y Enter).'; document.getElementById('almCliBus').focus(); return; }
-        const credito = document.getElementById('almCredito').checked, dias = almNum(document.getElementById('almDias').value);
-        if (credito && !(dias >= 0)) { err.textContent = 'Escriba los días de crédito'; return; }
+        // (01/12) Toda nota a quien no es una tienda propia queda en Cuentas por cobrar (ya no hay contado)
+        const credito = (almDatos.clientes.find(c => c.id === almCliSel) || {}).tipo !== 'Tienda', dias = almNum(document.getElementById('almDias').value);
+        if (credito && !(dias >= 0 && dias <= 120)) { err.textContent = 'Escriba los días para pagar (0 a 120)'; return; }
         if (almVenta.items.some(x => !(x.precio > 0))) { err.textContent = 'Hay productos sin precio de venta: póngales precio en Productos e inventario'; return; }
         // La nota se arma aquí mismo (mismos cálculos que Google) para imprimir al instante; Google la guarda en segundo plano
         const cli = almDatos.clientes.find(c => c.id === almCliSel), tienda = cli.tipo === 'Tienda', venta = almVenta, tasa = almTasa();
@@ -21380,7 +21392,8 @@ function revisarPagos(forzar) {
             <h3>${tipo === 'nota' ? 'Nota de entrega N° ' + esc(doc.numero) : 'Operación de inventario N° ' + esc(doc.numero)}</h3>
             <div class="req-sub">${tipo === 'nota' ? `${esc(doc.cliente)} · ${doc.condicion === 'Tienda' ? 'despacho a tienda' : esc(doc.condicion)}${doc.vence ? ' (vence ' + fechaBonita(doc.vence) + ')' : ''}` : esc(doc.operacion + (doc.tercero ? ' · ' + doc.tercero : ''))} · $ ${fmt(doc.total)}</div>
             ${tipo === 'nota' ? '<div class="nota" style="margin-top:.5rem">Se envía sola al grupo de Telegram · Control de depósito.</div>' : ''}
-            <p style="margin:.75rem 0 0">¿Desea imprimirlo (media carta)?</p>
+            <p style="margin:.75rem 0 .35rem">¿Desea imprimirlo?</p>
+            <div class="alm-que-hacer"><label for="almQFormato">Papel en este equipo</label><select id="almQFormato" onchange="imprElegir('${tipo}', this.value)">${imprOpciones(tipo, imprFormato(tipo))}</select></div>
             ${tipo === 'nota' ? `<div class="alm-que-hacer"><label class="interruptor"><input type="checkbox" id="almQCopia" ${almCopiaPref() ? 'checked' : ''}><span class="sw-pista"></span> Imprimir también una copia <small>(tecla C)</small></label></div>` : ''}
             <div class="req-acciones" style="justify-content:flex-end;margin-bottom:0"><button type="button" class="btn-ghost" onclick="almCerrar()">No (Esc)</button><button type="submit" class="btn-primary" autofocus>Imprimir (Enter)</button></div></form>`);
         if (tipo === 'nota') almUltimaNota = doc; else almUltimoIngreso = doc;
@@ -23602,7 +23615,7 @@ Reglas:
                 ${tiendas.map(t => `<th class="c">${f.tienda ? 'Ingresó · Precio' : esc(CMP_SIGLA[t])}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table>
             <div class="pie">${f.tienda ? 'Tilde cada casilla al ingresar la mercancía y al cambiar el precio en el sistema de la tienda.' : 'En cada tienda: la primera casilla es "ingresó" (solo si recibe mercancía) y la segunda "precio actualizado".'} ✓ = ya marcado en el sistema.</div>
             <div class="firma"><div>Actualizado por</div><div>Revisado por</div></div></body></html>`;
-        html = mediaCarta(html);
+        html = imprPagina(html, 'pendientes');
         let fr = document.getElementById('almImprimeMarco'); if (fr) fr.remove();
         fr = document.createElement('iframe'); fr.id = 'almImprimeMarco'; fr.setAttribute('aria-hidden', 'true');
         fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -23752,7 +23765,7 @@ Reglas:
         } catch (e) { mostrarBanner('No se pudo hacer el PDF: ' + e.message, 'error'); }
     }    function cmpDistImprimir(numero) {
         const c = (cmpCompras || []).find(x => x.numero === numero); if (!c) return;
-        const html = mediaCarta(cmpDistribucionHTML(c, false), 0, true);
+        const html = imprPagina(cmpDistribucionHTML(c, false), 'distribucion');
         let fr = document.getElementById('almImprimeMarco'); if (fr) fr.remove();
         fr = document.createElement('iframe'); fr.id = 'almImprimeMarco'; fr.setAttribute('aria-hidden', 'true');
         fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -26137,17 +26150,105 @@ Reglas:
     // escala: lo que antes salía en carta horizontal (11 pulgadas de ancho) va más reducido (nómina, horarios).
     // (01/12) horizontal: media carta ACOSTADA (8,5 × 5,5), pedida por el usuario para la distribución de compras; el navegador ya la
     // propone así (tamaño y orientación) sin tocar nada. Margen izquierdo mayor por si la impresora corta ese lado (05/11).
-    function mediaCarta(html, escala, horizontal) {
-        const zoom = horizontal ? 0.9 : escala ? Math.round(escala * 0.78 * 100) / 100 : 0.8;
-        const hoja = (horizontal ? '@page{size:8.5in 5.5in;margin:6mm 6mm 8mm 12mm;' : '@page{size:5.5in 8.5in;margin:7mm 6mm 9mm;') + '@bottom-right{content:"Hoja " counter(page) " de " counter(pages);font:7pt Arial,sans-serif;color:#64748b}}'
+    // ---------- (01/12) FORMATO DE IMPRESIÓN DE CADA DOCUMENTO, EN ESTE EQUIPO ----------
+    // Cada computadora elige el papel de cada documento según su impresora (decisión del usuario: por equipo): ticketera de 58 u 80 mm,
+    // carta o media carta, vertical u horizontal. Se guarda en este navegador (localStorage "impr_formatos"); sin elegir, lo de siempre.
+    // Ticket solo en los documentos que tienen su diseño de ticket (nota de entrega y operación de inventario).
+    const IMPR_FORMATOS = {   // [nombre, ancho, alto] en pulgadas (ticket: alto libre)
+        ticket58: ['Ticket 58 mm', 58 / 25.4, 0], ticket80: ['Ticket 80 mm', 80 / 25.4, 0],
+        mediaV: ['Media carta vertical', 5.5, 8.5], mediaH: ['Media carta horizontal', 8.5, 5.5],
+        cartaV: ['Carta vertical', 8.5, 11], cartaH: ['Carta horizontal', 11, 8.5]
+    };
+    // [nombre, formato de siempre, tiene ticket, ancho para el que está dibujado (pulgadas)]
+    const IMPR_DOCS = {
+        nota: ['Nota de entrega', 'mediaV', true, 5.1], ingreso: ['Operación de inventario', 'mediaV', true, 5.1],
+        distribucion: ['Distribución de compras', 'mediaH', false, 6.25], pendientes: ['Pendientes por actualizar precios', 'mediaV', false, 6.25],
+        requerimiento: ['Requerimiento de tienda', 'mediaV', false, 6.25], cxp: ['Comprobante de Cuentas por pagar', 'mediaV', false, 5.1],
+        nomina: ['Nómina', 'mediaV', false, 8.3], horarios: ['Horarios por local', 'mediaV', false, 8.3]
+    };
+    const imprLeer = () => { try { return JSON.parse(localStorage.getItem('impr_formatos') || '{}') || {}; } catch (e) { return {}; } };
+    function imprFormato(doc) {
+        const d = IMPR_DOCS[doc] || IMPR_DOCS.pendientes, f = imprLeer()[doc];
+        return IMPR_FORMATOS[f] && (d[2] || !/^ticket/.test(f)) ? f : d[1];
+    }
+    function imprElegir(doc, f) {
+        const l = imprLeer();
+        if (f && f !== (IMPR_DOCS[doc] || [])[1]) l[doc] = f; else delete l[doc];
+        try { localStorage.setItem('impr_formatos', JSON.stringify(l)); } catch (e) {}
+    }
+    const imprOpciones = (doc, actual) => Object.keys(IMPR_FORMATOS).filter(f => IMPR_DOCS[doc][2] || !/^ticket/.test(f))
+        .map(f => `<option value="${f}"${f === actual ? ' selected' : ''}>${IMPR_FORMATOS[f][0]}</option>`).join('');
+    // La hoja de papel del formato elegido: tamaño, orientación y el contenido reducido o ampliado para que llene el ancho
+    function imprPagina(html, doc) {
+        const f = imprFormato(doc), [, ancho, alto] = IMPR_FORMATOS[f], diseno = (IMPR_DOCS[doc] || IMPR_DOCS.pendientes)[3];
+        const horiz = ancho > alto, margen = horiz ? '6mm 6mm 8mm 12mm' : '7mm 6mm 9mm';   // horizontal: más margen a la izquierda (la impresora de la oficina cortaba ese lado)
+        const util = ancho - (horiz ? 18 : 12) / 25.4;
+        const zoom = Math.round(Math.min(1.25, util / diseno) * 100) / 100;
+        const hoja = `@page{size:${ancho}in ${alto}in;margin:${margen};@bottom-right{content:"Hoja " counter(page) " de " counter(pages);font:7pt Arial,sans-serif;color:#64748b}}`
             + 'thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}h1,h2,h3{break-after:avoid}'
             + `@media print{body{zoom:${zoom}}td,th{overflow-wrap:anywhere}}`;
         return /@page\s*\{[^}]*\}/.test(html) ? html.replace(/@page\s*\{[^}]*\}/, hoja) : html.replace('</style>', hoja + '</style>');
     }
+    // Lo de antes (media carta) para quien todavía la llame
+    function mediaCarta(html, escala, horizontal) { return imprPagina(html, horizontal ? 'distribucion' : escala ? 'nomina' : 'pendientes'); }
+    // Ventana "Impresión en este equipo": el formato de cada documento
+    function imprConfigurar() {
+        const filas = Object.keys(IMPR_DOCS).map(doc => `<label for="impr_${doc}" style="margin:0">${IMPR_DOCS[doc][0]}</label>
+            <select id="impr_${doc}" onchange="imprElegir('${doc}', this.value)">${imprOpciones(doc, imprFormato(doc))}</select>`).join('');
+        almVentana(`<div class="req-dlg"><h3>Impresión en este equipo</h3>
+            <div class="req-sub">El papel de cada documento en esta computadora, según su impresora. Cada equipo guarda el suyo. El ticket solo está para la nota de entrega y la operación de inventario.</div>
+            <div class="impr-grid">${filas}</div>
+            <div class="nota">Para que la ticketera imprima sin preguntar, póngala como impresora predeterminada de Windows y abra el panel con un acceso directo de Chrome que termine en <b>--kiosk-printing</b>.</div>
+            <div class="req-acciones" style="justify-content:flex-end;margin-bottom:0"><button type="button" class="btn-primary" onclick="almCerrar()">Listo</button></div></div>`);
+    }
+    // Nota de entrega u operación de inventario en TICKET (58 u 80 mm): una columna, cada renglón en dos líneas
+    function almTicketHTML(tipo, d, f, copia) {
+        const nota = tipo === 'nota', E = ALM_EMPRESA, ancho = f === 'ticket80' ? 72 : 48, letra = f === 'ticket80' ? 11 : 9.5;
+        const cant = x => almCant(x.cantidad, x.tipo) + ' ' + almUnidad(x.tipo);
+        const fila = (a, b, cls) => `<div class="f${cls ? ' ' + cls : ''}"><span>${a}</span><span>${b}</span></div>`;
+        const cuerpo = marca => `${marca ? '<div class="corte"></div><div class="c b">COPIA</div>' : ''}
+            <div class="c b g">${esc(E.nombre)}</div>${E.rif || E.telefono ? `<div class="c">${esc([E.rif ? 'RIF ' + E.rif : '', E.telefono ? 'Tel. ' + E.telefono : ''].filter(Boolean).join(' · '))}</div>` : ''}${E.direccion ? `<div class="c">${esc(E.direccion)}</div>` : ''}
+            <div class="l"></div><div class="c b">${nota ? 'NOTA DE ENTREGA' : 'OPERACIÓN DE INVENTARIO'}</div><div class="c b g">N° ${esc(d.numero)}</div>
+            ${fila(fechaBonita(d.fecha), esc(d.hora || ''))}
+            ${nota ? `<div class="b">${esc(d.cliente)}</div>${d.cedula ? `<div>RIF ${esc(d.cedula)}</div>` : ''}
+                ${fila(d.condicion === 'Tienda' ? 'DESPACHO A TIENDA' : esc(String(d.condicion || '').toUpperCase()), d.vence ? 'vence ' + fechaBonita(d.vence) : '')}
+                ${d.tasa ? fila('Tasa BCV', fmt(d.tasa)) : ''}`
+                : `<div class="b">${esc(d.operacion)}</div>${d.tercero ? `<div>${esc(d.tercero)}</div>` : ''}${d.documento ? `<div>Doc. ${esc(d.documento)}</div>` : ''}`}
+            ${nota && d.comentario ? `<div class="com">${esc(d.comentario)}</div>` : ''}
+            <div class="l"></div>
+            ${d.detalle.map(x => `<div class="r"><div>${x.codigo ? `<span class="cod">${esc(x.codigo)}</span> ` : ''}${esc(x.descripcion)}</div>
+                ${fila(cant(x) + ' × ' + fmt(nota ? x.precio : x.costo), fmt(x.total))}</div>`).join('')}
+            <div class="l"></div>
+            ${nota ? `${d.descuento ? fila('Subtotal $', fmt(d.subtotal)) + fila('Descuento $', fmt(d.descuento)) : ''}${fila('TOTAL $', fmt(d.total), 'tot')}${d.totalBs ? fila('Total Bs', fmt(d.totalBs)) : ''}`
+                : fila(d.operacion === 'Ajuste de inventario' ? 'NETO $' : 'TOTAL COSTO $', (d.total < 0 ? '−' : '') + fmt(Math.abs(d.total)), 'tot')}
+            ${nota && d.estado === 'Anulada' ? '<div class="c b">*** NOTA ANULADA ***</div>' : ''}
+            <div class="c pie">${d.detalle.length} renglón(es) · ${esc(d.usuario || '')}${nota && d.condicion !== 'Tienda' ? '<br>Monto exento. Debe pagarse al tipo de cambio vigente para el momento del pago.' : ''}</div>
+            <div class="firma">${nota ? 'Recibido conforme (cliente)' : 'Recibido por'}</div>`;
+        return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${nota ? 'Nota de entrega ' : 'Operación de inventario '}${esc(d.numero)}</title><style>
+            @page{size:${f === 'ticket80' ? 80 : 58}mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#fff}
+            body{width:${ancho}mm;padding:2mm 1mm 4mm;font:${letra}px/1.3 Arial,Helvetica,sans-serif;color:#000}
+            .c{text-align:center}.b{font-weight:700}.g{font-size:1.2em}.l{border-top:1px dashed #000;margin:1.5mm 0}
+            .f{display:flex;justify-content:space-between;gap:2mm}.f span:last-child{text-align:right;white-space:nowrap}
+            .r{margin-bottom:1mm}.cod{color:#333}.tot{font-weight:700;font-size:1.25em}.com{margin-top:1mm;border:1px solid #000;padding:1mm}
+            .pie{margin-top:2mm;font-size:.85em}.firma{margin-top:9mm;border-top:1px solid #000;text-align:center;padding-top:.5mm;font-size:.85em}
+            .corte{border-top:1px dashed #000;margin:6mm 0 2mm}
+            </style></head><body data-ticket="${f === 'ticket80' ? 80 : 58}">${cuerpo(false)}${copia ? cuerpo(true) : ''}</body></html>`;
+    }
+    // El ticket con su largo exacto: "alto automático" el navegador no lo respeta (salía en hoja carta). Se mide lo dibujado.
+    function imprLargoTicket(doc) {
+        const b = doc.body, mm = b && b.dataset.ticket; if (!mm) return;
+        const alto = Math.ceil(b.scrollHeight * 25.4 / 96) + 6;
+        const st = doc.createElement('style'); st.textContent = `@page{size:${mm}mm ${alto}mm;margin:0}`; doc.head.appendChild(st);
+    }
     function almImprimir(tipo, d, copia) {
         if (!d) return;
-        let html = almDocumentoHTML(tipo, d);
+        const formato = imprFormato(tipo);
+        if (/^ticket/.test(formato)) { almImprimirHTML(almTicketHTML(tipo, d, formato, copia)); return; }
+        let html = imprPagina(almDocumentoHTML(tipo, d), tipo);
         if (copia) { const i = html.indexOf('<body>') + 6, j = html.lastIndexOf('</body>'); html = html.slice(0, j) + `<div class="copia-hoja"><div class="copia-marca">COPIA</div>${html.slice(i, j)}</div>` + html.slice(j); }
+        almImprimirHTML(html);
+    }
+    function almImprimirHTML(html) {
         let fr = document.getElementById('almImprimeMarco');
         if (fr) fr.remove();
         fr = document.createElement('iframe'); fr.id = 'almImprimeMarco'; fr.setAttribute('aria-hidden', 'true');
@@ -26155,7 +26256,7 @@ Reglas:
         document.body.appendChild(fr);
         const w = fr.contentWindow;
         w.document.open(); w.document.write(html); w.document.close();
-        const imprimir = () => { try { w.focus(); w.print(); } catch (e) { mostrarBanner('No se pudo abrir la impresión: ' + e.message, 'error'); } almEnfocar(); };
+        const imprimir = () => { try { imprLargoTicket(w.document); w.focus(); w.print(); } catch (e) { mostrarBanner('No se pudo abrir la impresión: ' + e.message, 'error'); } almEnfocar(); };
         const img = w.document.querySelector('img');
         if (img && !img.complete) { img.onload = imprimir; img.onerror = imprimir; } else setTimeout(imprimir, 150);
     }
@@ -26256,7 +26357,7 @@ Reglas:
             .firmas{display:flex;gap:8mm;margin-top:7mm}.firmas div{flex:1;border-top:.3mm solid #0f172a;text-align:center;padding-top:.8mm;font-size:6.6pt;color:#475569}
             .anulada{color:#b91c1c;font-weight:800;text-align:center;border:.5mm solid #b91c1c;padding:1mm;margin-top:2mm}
 </style></head><body>
-            <div class="cab">${logo ? `<img src="${logo}" alt="">` : ''}<div class="emp"><b>${esc(E.nombre)}</b><span>RIF ${esc(E.rif)} · Tel. ${esc(E.telefono)}</span><span>${esc(E.direccion)}</span></div>
+            <div class="cab">${logo ? `<img src="${logo}" alt="">` : ''}<div class="emp"><b>${esc(E.nombre)}</b><span>${esc([E.rif ? 'RIF ' + E.rif : '', E.telefono ? 'Tel. ' + E.telefono : ''].filter(Boolean).join(' · '))}</span><span>${esc(E.direccion)}</span></div>
                 <div class="num"><small>${nota ? 'NOTA DE ENTREGA' : 'OPERACIÓN DE INVENTARIO'}</small><b>N° ${esc(d.numero)}</b></div></div>
             <div class="datos"><div>${nota ? `<b>${esc(d.cliente)}</b> <span class="gris">${esc([d.cedula ? 'RIF ' + d.cedula : '', d.telefono ? 'Tel. ' + d.telefono : ''].filter(Boolean).join(' · '))}</span>${d.direccion ? `<br><span class="gris">${esc(d.direccion)}</span>` : ''}`
                     : `<b>${esc(d.operacion)}</b>${d.tercero ? ' · ' + esc(d.tercero) : ''}${d.documento || d.nota ? `<br><span class="gris">${esc([d.documento ? 'Doc. ' + d.documento : '', d.nota].filter(Boolean).join(' · '))}</span>` : ''}`}</div>
@@ -27361,6 +27462,8 @@ Reglas:
     }
 
     function pagRenderPrevias() {
+        // (02/12) Las listas de la ficha (titulares de pago móvil) se traen una vez para ofrecerlas como titular
+        if (!flDatos && !flError && typeof flCargar === 'function') { const p0 = flCargar(); if (p0 && p0.then) p0.then(() => { if (flDatos) pagRenderPrevias(); }); }
         const cont = document.getElementById('pagPrevias');
         cont.innerHTML = pagPrevias.map(p => {
             const fechas = p.movimientos.map(m => m.fecha).sort();
@@ -27382,7 +27485,7 @@ Reglas:
                 ${p.banco === 'Provincial' ? '<div class="pag-aviso" style="color:var(--text-muted)">Provincial no trae referencia: los pagos móviles se validan por monto y fecha (en "Referencia" se guarda el teléfono o la cédula de quien pagó).</div>' : ''}
                 <div class="pag-titular"><label for="tit-${p.clave}">Titular de la cuenta:</label>
                     <select id="tit-${p.clave}" onchange="pagCambiarTitular('${p.clave}', this.value)">
-                        <option value="">Elegir...</option>${TITULARES_PAGO.map(t => `<option ${t === p.titular ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+                        <option value="">Elegir...</option>${titularesPago().map(t => `<option ${t === p.titular ? 'selected' : ''}>${esc(t)}</option>`).join('')}
                     </select>
                     ${p.titular ? '' : '<span class="pag-aviso">Cuenta nueva: elija el titular (se recordará para las próximas cargas).</span>'}
                 </div>

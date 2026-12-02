@@ -1608,6 +1608,42 @@
         } catch (e) {}
         return 'plaza-valencia';
     })();
+    // (01/12) EMPRESA SUSPENDIDA: el servidor ya rechaza todo (403 "Cuenta suspendida"), pero la ficha seguía abierta como si nada
+    // y el cajero podía llenarla. Toda respuesta del servidor se revisa: suspendida = pantalla bloqueada (y queda anotado en el
+    // equipo, para que al abrir sin internet también salga bloqueada). La primera respuesta normal la quita sola (reactivada).
+    const FICHA_SUSP = 'ficha_suspendida_' + CF_EMPRESA;
+    function fichaSuspendida(si, msg) {
+        try { if (si) localStorage.setItem(FICHA_SUSP, msg || '1'); else localStorage.removeItem(FICHA_SUSP); } catch (e) {}
+        let el = document.getElementById('fichaSuspendida');
+        if (!si) { if (el) el.remove(); return; }
+        if (!el) {
+            el = document.createElement('div'); el.id = 'fichaSuspendida'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true');
+            el.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.97);font-family:inherit';
+            el.innerHTML = '<div style="max-width:420px;width:100%;background:#fff;color:#0f172a;border-radius:14px;padding:28px 24px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)">'
+                + '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+                + '<div style="margin:12px 0 8px;font-size:1.35rem;font-weight:700;color:#0f172a">Cuenta suspendida</div>'
+                + '<p id="fichaSuspendidaTxt" style="margin:0;color:#475569;line-height:1.45"></p>'
+                + '<p style="margin:14px 0 0;color:#64748b;font-size:.85rem">La ficha no se puede usar mientras la cuenta esté suspendida.</p></div>';
+            (document.body || document.documentElement).appendChild(el);
+        }
+        el.querySelector('#fichaSuspendidaTxt').textContent = msg && msg !== '1' ? msg : 'Cuenta suspendida. Contacte al soporte de Vertical Tech.';
+    }
+    (() => {
+        const fetch0 = window.fetch.bind(window);
+        window.fetch = async (url, op) => {
+            const r = await fetch0(url, op);
+            if (String(url && url.url || url).indexOf(CF_API) === 0) {
+                r.clone().json().then(j => {
+                    if (j && (j.suspendida || /Cuenta suspendida/i.test(j.error || ''))) fichaSuspendida(true, j.error);
+                    else if (r.ok && j && j.ok) fichaSuspendida(false);
+                }).catch(() => {});
+            }
+            return r;
+        };
+        try { const m = localStorage.getItem(FICHA_SUSP); if (m) { const ver = () => fichaSuspendida(true, m); if (document.body) ver(); else document.addEventListener('DOMContentLoaded', ver); } } catch (e) {}
+        // Una ficha abierta todo el día también se entera (cada 10 minutos, solo con la pestaña a la vista)
+        if (CF_EMPRESA !== 'plaza-valencia') setInterval(() => { if (document.visibilityState === 'visible') cfPublico('pub_listas', {}, 8000); }, 600000);
+    })();
     async function cfPublico(action, datos, ms) {
         const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 8000);
         try {
@@ -2329,9 +2365,18 @@
         const pinta = () => { const d = new Date(); document.getElementById('mfReloj').textContent = d.toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit' });
                               document.getElementById('mfFecha').textContent = d.toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' }); };
         // Cada 2 minutos se pide la hora a Google (referencia para las marcas sin internet) y se revisa que el equipo siga autorizado
-        let vueltas = 0; const sincronizar = () => { if (document.hidden) return; mfApi({ action: 'marca_estado', equipo: mfEquipos()[local] }).then(r => COLA.horaServidor(r && r.ahora)).catch(() => {}); };
+        let vueltas = 0; const sincronizar = () => { if (document.hidden) return; mfApi({ action: 'marca_estado', equipo: mfEquipos()[local] }).then(r => COLA.horaServidor(r && r.ahora))
+            .catch(e => { if (/no está autorizado/i.test(e && e.message) && mfLocalActual === local) mfPedirAutorizacion(); }); };   // (02/12) se entera antes de que pase el primer carnet
         pinta(); sincronizar(); clearInterval(mfRelojId); mfRelojId = setInterval(() => { pinta(); if (++vueltas % 8 === 0) sincronizar(); }, 15000);
         mfResultado(null); mfEnfocar();
+    }
+    // (02/12) El servidor ya no reconoce este equipo: se olvida su autorización y se muestra el campo de la clave de administrador
+    function mfPedirAutorizacion() {
+        const eq = mfEquipos(); delete eq[mfLocalActual]; try { localStorage.setItem(MF_LLAVE, JSON.stringify(eq)); } catch (e) {}
+        mfDetenerCamara(); clearInterval(mfRelojId);
+        document.getElementById('mfPantalla').classList.add('hidden');
+        mfElegir(mfLocalActual);
+        document.getElementById('mfAutError').textContent = 'Este equipo perdió la autorización para marcar. Un administrador debe escribir su clave para autorizarlo de nuevo.';
     }
     async function mfAutorizarEquipo(ev) {
         ev.preventDefault();
@@ -2433,8 +2478,9 @@
                 mfResultado({ pendiente: true, hora });
                 return;
             }
-            // El equipo dejó de estar autorizado: se olvida para que lo autoricen otra vez
-            if (/no está autorizado/i.test(e.message)) { const eq = mfEquipos(); delete eq[mfLocalActual]; localStorage.setItem(MF_LLAVE, JSON.stringify(eq)); }
+            // El equipo dejó de estar autorizado: se olvida y se pide la clave de administrador AHÍ MISMO (02/12: antes se quedaba en
+            // "Pase el carnet" con el error y no había dónde escribir la clave)
+            if (/no está autorizado/i.test(e.message)) { mfPedirAutorizacion(); return; }
             mfResultado({ error: e.message });
         } finally { if (!hora) mfOcupado = false; }
     }
