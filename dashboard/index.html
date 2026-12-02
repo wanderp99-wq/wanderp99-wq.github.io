@@ -153,7 +153,8 @@
         .efe-ico:hover { background: var(--list-bg); } .efe-c { text-align: center !important; } .efe-e { font-size: .62rem; color: var(--text-muted); margin-left: .12rem; font-weight: 700; }
         .efe-falta { color: var(--text-muted); } .efe-tipo { margin-right: .35rem; }
         /* Fecha atrasada (07/11): etiqueta bajo la fecha y aviso con la clave en el formulario */
-        .chip.efe-atraso { display: table; margin-top: .25rem; font-size: .68rem; padding: .1rem .45rem; white-space: nowrap; }
+        /* (01/12) Sin nowrap: en una columna angosta (Fecha) se montaba sobre la columna de al lado; ahora parte en líneas dentro de su celda */
+        .chip.efe-atraso { display: table; margin-top: .25rem; font-size: .64rem; line-height: 1.2; padding: .1rem .3rem; white-space: nowrap; text-align: center; max-width: 100%; border-radius: 6px; }
         .efe-fecha-clave { margin: .5rem 0 .25rem; } .efe-fecha-clave .banner { margin: 0 0 .5rem; } .efe-fecha-clave .bsr-clave { max-width: 360px; }
         .efe-fecha { font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
         td.efe-gris, td.efe-gris span { color: var(--text-muted); font-size: .84rem; }   /* tienda, concepto, turno y cajero en gris: el monto resalta */
@@ -18214,7 +18215,7 @@ function revisarPagos(forzar) {
                 <div class="per-config-campo"><label for="perMin">$ por semana</label><input type="number" id="perMin" min="0" step="0.01" required value="${minimo || ''}" placeholder="0,00"></div>
                 <button type="submit" class="btn-primary" id="perBtnMin">Guardar</button>
             </form>
-            <div class="req-sub" style="margin-bottom:.65rem">Paso 1: agrega o edita al trabajador con su <b>perfil</b> y <b>local</b> (las opciones avanzadas son opcionales).</div>
+            <div class="req-sub" style="margin-bottom:.65rem">Cada perfil reúne el <b>cargo</b>, el <b>pago</b> y los <b>bonos</b>; a cada trabajador se le asigna su perfil.</div>
             <div class="req-acciones" style="margin-top:0"><button type="button" class="btn-primary" onclick="perEditarPerfil('')">+ Nuevo perfil</button></div>
             ${perDatos.perfiles.length ? `<div class="tabla-wrap"><table class="req-tabla"><thead><tr><th class="izq">Perfil</th><th class="izq">Cargo</th><th class="izq">Local · turno</th>
                 <th>Pago</th><th>Bono puntualidad<small>por semana</small></th><th>Bono productividad<small>por semana</small></th><th>Turnos mínimos<small>para los bonos</small></th><th>Hora extra<small>sugerida</small></th><th>Semana de 7 turnos</th><th>Trabajadores</th><th></th></tr></thead><tbody>
@@ -19236,7 +19237,7 @@ function revisarPagos(forzar) {
                 ${nAlm ? `<div class="kpi"><div class="k-label">Clientes del almacén</div><div class="k-value">${nAlm}</div></div>` : ''}
                 ${nProv ? `<div class="kpi"><div class="k-label">Proveedores del almacén</div><div class="k-value">${nProv}</div></div>` : ''}
             </div>
-            <div class="req-sub" style="margin-bottom:.65rem">Paso 1: agrega o edita al trabajador con su <b>perfil</b> y <b>local</b> (las opciones avanzadas son opcionales).</div>
+            <div class="req-sub" style="margin-bottom:.65rem">Agregue o modifique los clientes. Los trabajadores aparecen solos como clientes.</div>
             <div class="req-acciones" style="margin-top:0"><button type="button" class="btn-primary" onclick="perEditarCliente('')">+ Nuevo cliente</button></div>
             ${lista.length ? `<div class="tabla-wrap"><table class="req-tabla"><thead><tr><th class="izq">ID</th><th class="izq">Nombre</th><th class="izq">Tipo</th><th class="izq">Teléfono</th><th class="izq">RIF / Cédula</th><th class="izq">Notas</th><th></th></tr></thead><tbody>
             ${lista.map(c => `<tr><td class="izq"><small>${esc(c.id)}</small></td><td class="izq"><b>${esc(c.nombre)}</b></td>
@@ -20600,7 +20601,7 @@ function revisarPagos(forzar) {
     const almIcono = cuerpo => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${cuerpo}</svg>`;
     function almOperacionesHTML() {
         return `<div class="menu-grid alm-ops-cuadros">${ALM_TABS.movalmacen.map(([t, n]) => `<button type="button" class="menu-btn" onclick="almModo('${t}')">
-            <span class="menu-icon">${almIcono(ALM_OPERACIONES[t][1])}</span><span class="m-title">${n}</span><span class="m-desc">${ALM_OPERACIONES[t][0]}</span></button>`).join('')}</div>`;
+            <span class="menu-icon">${almIcono(ALM_OPERACIONES[t][1])}</span><span class="m-title">${n}</span><span class="m-desc">${t === 'notas' && CF_SOLO ? 'Notas de entrega emitidas: ver, imprimir y verificar.' : ALM_OPERACIONES[t][0]}</span></button>`).join('')}</div>`;
     }
     // La barra de arriba: pestañas (inventario, facturar, precios) o, en Entradas y salidas, la operación abierta y la vuelta a los cuadros
     function almTabsPintar() {
@@ -23751,7 +23752,7 @@ Reglas:
         } catch (e) { mostrarBanner('No se pudo hacer el PDF: ' + e.message, 'error'); }
     }    function cmpDistImprimir(numero) {
         const c = (cmpCompras || []).find(x => x.numero === numero); if (!c) return;
-        const html = mediaCarta(cmpDistribucionHTML(c, false));
+        const html = mediaCarta(cmpDistribucionHTML(c, false), 0, true);
         let fr = document.getElementById('almImprimeMarco'); if (fr) fr.remove();
         fr = document.createElement('iframe'); fr.id = 'almImprimeMarco'; fr.setAttribute('aria-hidden', 'true');
         fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -25720,7 +25721,7 @@ Reglas:
                 <div class="kpi"><div class="k-label">Con existencia</div><div class="k-value">${activos.filter(p => p.existencia > 0).length}</div></div>
                 <div class="kpi"><div class="k-label">Bajo el mínimo</div><div class="k-value" style="color:var(--bad)">${activos.filter(bajo).length}</div></div>
                 <div class="kpi"><div class="k-label">Valor a costo $</div><div class="k-value">${fmt(activos.reduce((s, p) => s + Math.max(0, p.existencia) * p.costo, 0))}</div></div></div>
-            <div class="req-sub" style="margin-bottom:.65rem">Paso 1: agrega o edita al trabajador con su <b>perfil</b> y <b>local</b> (las opciones avanzadas son opcionales).</div>
+            <div class="req-sub" style="margin-bottom:.65rem">Agregue un producto nuevo, o toque <b>Modificar</b> para cambiar su costo, precio o mínimo.</div>
             <div class="req-acciones" style="margin-top:0"><button type="button" class="btn-primary" onclick="almEditarProducto('')">+ Nuevo producto</button>
                 <button type="button" class="btn-ghost" onclick="almExportarExistencia()">Exportar existencia a Excel</button>
                 ${permisos.includes('inventario') ? `<label class="btn-ghost" style="cursor:pointer">Importar Excel<input type="file" accept=".xlsx,.xls" hidden onchange="almImportarExcel(this.files[0]); this.value=''"></label>` : ''}</div>
@@ -26134,9 +26135,11 @@ Reglas:
     // El contenido es el mismo de siempre, reducido para que quepa a lo ancho (los nombres largos bajan a otra línea).
     // Lo que no cabe sigue en otra media carta (los títulos de la tabla se repiten y ningún renglón se parte), con "Hoja X de Y" abajo.
     // escala: lo que antes salía en carta horizontal (11 pulgadas de ancho) va más reducido (nómina, horarios).
-    function mediaCarta(html, escala) {
-        const zoom = escala ? Math.round(escala * 0.78 * 100) / 100 : 0.8;
-        const hoja = '@page{size:5.5in 8.5in;margin:7mm 6mm 9mm;@bottom-right{content:"Hoja " counter(page) " de " counter(pages);font:7pt Arial,sans-serif;color:#64748b}}'
+    // (01/12) horizontal: media carta ACOSTADA (8,5 × 5,5), pedida por el usuario para la distribución de compras; el navegador ya la
+    // propone así (tamaño y orientación) sin tocar nada. Margen izquierdo mayor por si la impresora corta ese lado (05/11).
+    function mediaCarta(html, escala, horizontal) {
+        const zoom = horizontal ? 0.9 : escala ? Math.round(escala * 0.78 * 100) / 100 : 0.8;
+        const hoja = (horizontal ? '@page{size:8.5in 5.5in;margin:6mm 6mm 8mm 12mm;' : '@page{size:5.5in 8.5in;margin:7mm 6mm 9mm;') + '@bottom-right{content:"Hoja " counter(page) " de " counter(pages);font:7pt Arial,sans-serif;color:#64748b}}'
             + 'thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}h1,h2,h3{break-after:avoid}'
             + `@media print{body{zoom:${zoom}}td,th{overflow-wrap:anywhere}}`;
         return /@page\s*\{[^}]*\}/.test(html) ? html.replace(/@page\s*\{[^}]*\}/, hoja) : html.replace('</style>', hoja + '</style>');
@@ -28508,7 +28511,7 @@ Reglas:
     function efeDiasAtraso(f) { const r = efeRegistro(f).slice(0, 10); return f.fecha && /^\d{4}-\d{2}-\d{2}$/.test(r) ? efeDiasEntre(f.fecha, r) : 0; }
     function efeAtraso(f) {
         const d = efeDiasAtraso(f); if (d < 2) return '';
-        return `<span class="chip ${d > EFE_DIAS_ATRAS ? 'st-falta' : 'st-sobra'} efe-atraso" title="Fecha del movimiento: ${esc(fechaBonita(f.fecha))} · registrado el ${esc(efeRegistro(f))}">Registrado ${d} días después</span>`;
+        return `<span class="chip ${d > EFE_DIAS_ATRAS ? 'st-falta' : 'st-sobra'} efe-atraso" title="Registrado ${d} días después. Fecha del movimiento: ${esc(fechaBonita(f.fecha))} · registrado el ${esc(efeRegistro(f))}">Registrado<br>+${d} días</span>`;
     }
     function efeFechaRevisar(p) {
         const caja = document.getElementById('efe' + p + 'FechaClave'), f = document.getElementById('efe' + p + 'Fecha').value;
@@ -28521,7 +28524,7 @@ Reglas:
         if (d < 2) { caja.className = 'efe-fecha-clave hidden'; caja.innerHTML = ''; return; }
         caja.className = 'efe-fecha-clave';
         caja.innerHTML = d <= EFE_DIAS_ATRAS
-            ? `<div class="banner warn" style="display:block">Fecha de hace ${d} días: se registra, pero en la lista sale arriba (en el orden en que se registró) marcado "Registrado ${d} días después".</div>`
+            ? `<div class="banner warn" style="display:block">Fecha de hace ${d} días: se registra, pero en la lista sale arriba (en el orden en que se registró) marcado "Registrado +${d} días".</div>`
             : `<div class="banner warn" style="display:block">Fecha de hace ${d} días. Con más de ${EFE_DIAS_ATRAS} días de atraso solo se registra con la clave de administrador, y se avisa al grupo de seguridad.</div>
                <div class="bsr-clave"><label for="efe${p}ClaveFecha">Clave de administrador</label><input type="password" id="efe${p}ClaveFecha" autocomplete="off" placeholder="Clave de administrador"></div>`;
     }

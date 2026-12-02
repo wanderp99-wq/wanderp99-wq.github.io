@@ -70,6 +70,7 @@
         /* (30/11) Envío con desglose de billetes: la casilla abre la ventana */
         .campo-desglose { cursor: pointer; }
         .desglose-txt { display: block; color: var(--text-muted); font-size: .8rem; margin-top: 4px; line-height: 1.35; }
+        .rep-enlace { background: none; border: 0; padding: 2px 0; margin: 0; font: inherit; font-weight: 600; color: var(--primary, #2563eb); text-decoration: underline; cursor: pointer; }
         :root { --logo-d: #F2EEE8; }
         :root[data-theme="light"] { --logo-d: #CBC3B5; }
         .btn-theme {
@@ -1375,8 +1376,8 @@
         if (cajasLocal(local) > 1 && !cajaActual()) asignarCaja(local, '');
     }
 
-    // --- (30/11) Dejé para, CADA MONEDA POR SU LADO: { bs: { caja: monto }, usd: { caja: monto } }. Con varias cajas, la casilla
-    // "Dejé para Caja" se toca (como Envío) y se abre una ventana con una fila por caja; la SUMA de las cajas llena la casilla.
+    // --- (30/11) Dejé para, CADA MONEDA POR SU LADO: { bs: { caja: monto }, usd: { caja: monto } }. Con varias cajas, el enlace
+    // "Repartir entre cajas" (debajo de la casilla) abre una ventana con una fila por caja; la SUMA de las cajas llena la casilla.
     let repartoDeje = (() => { try { const r = JSON.parse(localStorage.getItem('caja_reparto2') || 'null'); return r && typeof r === 'object' && !Array.isArray(r) ? r : null; } catch (e) { return null; } })();
     function repartoGuardar() { try { if (repartoDeje) localStorage.setItem('caja_reparto2', JSON.stringify(repartoDeje)); else localStorage.removeItem('caja_reparto2'); localStorage.removeItem('caja_reparto'); } catch (e) {} }
     const repN = v => Math.round((parseFloat(v) || 0) * 100) / 100;
@@ -1403,32 +1404,22 @@
         });
         return mal.join('; ');
     }
-    // La casilla "Dejé": con varias cajas se toca para repartir (no se escribe directo); con una caja, como siempre
-    function repartoCasillas() {
-        const varias = repVarias();
-        ['bs', 'usd'].forEach(m => {
-            const el = document.getElementById(REP_CAMPO[m]);
-            if (!el) return;
-            if (varias && !el.dataset.reparto) {
-                el.dataset.reparto = '1'; el.readOnly = true; el.classList.add('campo-desglose');
-                el.dataset.phAntes = el.placeholder; el.placeholder = 'Toque para repartir entre cajas';
-                el.onclick = () => abrirReparto(m);
-                el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirReparto(m); } };
-            } else if (!varias && el.dataset.reparto) {
-                delete el.dataset.reparto; el.readOnly = false; el.classList.remove('campo-desglose');
-                el.placeholder = el.dataset.phAntes || el.placeholder; el.onclick = null; el.onkeydown = null;
-            }
-        });
-    }
+    // (01/12) La casilla "Dejé" se escribe DIRECTO, como siempre: sin hacer nada más, todo es para ESTA caja en el próximo turno.
+    // Solo si se reparte entre cajas se toca el enlace de abajo ("Repartir entre cajas"). (El 30/11 la casilla se volvió de
+    // solo tocar y abría la ventana siempre; al dueño no le gustó.) Si se escribe en la casilla después de repartir, el reparto
+    // de esa moneda se borra y vuelve a ser todo para esta caja.
+    let repAplicando = false;
     function repartoPintar() {
-        repartoCasillas();
-        const varias = repVarias(), mal = repartoProblema();
+        const varias = repVarias(), mal = repartoProblema(), c = cajaActual() || 1;
         ['bs', 'usd'].forEach(m => {
             const el = document.getElementById(REP_TXT[m]);
             if (!el) return;
             if (!varias) { el.innerHTML = ''; return; }
+            const guardado = repartoDeje && repartoDeje[m] && Object.keys(repartoDeje[m]).length;
             const partes = Object.entries(repartoDe(m)).filter(([, v]) => repN(v) > 0).sort((a, b) => a[0] - b[0]).map(([k, v]) => `Caja ${k}: ${repFmt(v, m)}`);
-            el.innerHTML = (partes.join(' · ') || '') + (mal && mal.indexOf(m === 'usd' ? 'en $' : 'en Bs') === 0 ? `<br><span style="color:var(--danger,#dc2626)">No cuadra: ${mal}</span>` : '');
+            const txt = guardado ? partes.join(' · ') + ' · ' : repN(document.getElementById(REP_CAMPO[m]).value) > 0 ? `Todo para esta caja (Caja ${c}) · ` : '';
+            el.innerHTML = txt + `<button type="button" class="rep-enlace" onclick="abrirReparto('${m}')">${guardado ? 'Cambiar reparto' : 'Repartir entre cajas'}</button>` +
+                (mal && mal.indexOf(m === 'usd' ? 'en $' : 'en Bs') === 0 ? `<br><span style="color:var(--danger,#dc2626)">No cuadra: ${mal}</span>` : '');
         });
     }
     function abrirReparto(m) {
@@ -1460,7 +1451,8 @@
             const o = leer(), total = repSuma(o);
             repartoDeje = Object.assign({}, repartoDeje || {}, { [m]: o });
             campo.value = total ? String(total) : '';
-            campo.dispatchEvent(new Event('input', { bubbles: true }));   // recalcula la ficha y guarda el borrador
+            repAplicando = true;   // este "input" viene de la ventana: no borra el reparto
+            try { campo.dispatchEvent(new Event('input', { bubbles: true })); } finally { repAplicando = false; }   // recalcula la ficha y guarda el borrador
             repartoGuardar(); repartoPintar();
             if (typeof guardarBorrador === 'function') guardarBorrador();
             cerrar();
@@ -1468,7 +1460,11 @@
         document.body.appendChild(fondo); pintar();
         setTimeout(() => { const i = f.querySelector(`[data-caja="${c}"]`) || f.querySelector('[data-caja]'); if (i) { i.focus(); i.select && i.select(); } }, 50);
     }
-    ['bsDeje', 'divDeje'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => repartoPintar()); });
+    // escribir directo en "Dejé" (no desde la ventana) = todo para esta caja: se olvida el reparto de esa moneda
+    ['bs', 'usd'].forEach(m => { const el = document.getElementById(REP_CAMPO[m]); if (el) el.addEventListener('input', () => {
+        if (!repAplicando && repartoDeje && repartoDeje[m]) { delete repartoDeje[m]; if (!Object.keys(repartoDeje).length) repartoDeje = null; repartoGuardar(); }
+        repartoPintar();
+    }); });
     // Lo que viaja con la ficha (solo si el local tiene varias cajas): [{ caja, bs, usd }] uniendo las dos monedas
     function cajaParaEnviar() {
         if (!repVarias()) return {};
