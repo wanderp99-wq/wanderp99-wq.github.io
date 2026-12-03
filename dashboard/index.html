@@ -8,6 +8,31 @@
     <link rel="apple-touch-icon" href="iconos/icon-fondo-192.png">
     <link rel="icon" type="image/png" sizes="192x192" href="iconos/icon-fondo-192.png">
     <title>Plaza Software</title>
+    <script>
+    // (02/12) LLEGADA DE LA MUDANZA de Plaza Valencia (GitHub -> verticaltech.app): lo guardado en el equipo viejo viene en
+    // #mudanza=... (lo arma sistema/mudanza-puente.html). Solo desde la dirección vieja de Plaza Valencia, una sola vez, y sin
+    // pisar nada que ya exista aquí. Lo pendiente por enviar se pasa a la cola de este equipo y la página se recarga para enviarlo.
+    (function () {
+        try {
+            const m = /[#&]mudanza=([A-Za-z0-9_-]+)/.exec(location.hash); if (!m) return;
+            const limpiar = () => history.replaceState(null, '', location.pathname + location.search);
+            if (!/^https:\/\/wanderp99-wq\.github\.io\//.test(document.referrer || '') || localStorage.getItem('mudanza_recibida')) { limpiar(); return; }
+            let b = m[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '=';
+            const bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+            const p = JSON.parse(new TextDecoder().decode(u));
+            limpiar();
+            if (!p || p.v !== 1 || !p.ls || typeof p.ls !== 'object') return;
+            Object.keys(p.ls).forEach(k => { if (k !== 'mudanza_vt' && localStorage.getItem(k) === null) localStorage.setItem(k, String(p.ls[k])); });
+            const cola = Array.isArray(p.cola) ? p.cola.filter(x => x && x.idem) : [];
+            localStorage.setItem('mudanza_recibida', new Date().toISOString() + ' · ' + Object.keys(p.ls).length + ' datos · ' + cola.length + ' pendiente(s)');
+            if (!cola.length) return;
+            const r = indexedDB.open('pv-cola', 1);
+            r.onupgradeneeded = () => { try { r.result.createObjectStore('pendientes', { keyPath: 'idem' }); } catch (e) {} };
+            r.onsuccess = () => { const db = r.result, tx = db.transaction('pendientes', 'readwrite'), st = tx.objectStore('pendientes');
+                cola.forEach(x => { try { st.put(x); } catch (e) {} }); tx.oncomplete = () => { db.close(); location.reload(); }; };
+        } catch (e) {}
+    })();
+    </script>
     <!-- Tipografía estilo iOS: en iPhone/Mac usa San Francisco (la del sistema); en Windows/Android, Inter (la más parecida) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26161,7 +26186,7 @@ Reglas:
     };
     // [nombre, formato de siempre, tiene ticket, ancho para el que está dibujado (pulgadas)]
     const IMPR_DOCS = {
-        nota: ['Nota de entrega', 'mediaV', true, 5.1], ingreso: ['Operación de inventario', 'mediaV', true, 5.1],
+        nota: ['Nota de entrega', 'mediaV', true, 5.1], ingreso: ['Operación de inventario', 'mediaH', true, 5.1],   // (02/12) el usuario: la operación es horizontal
         distribucion: ['Distribución de compras', 'mediaH', false, 6.25], pendientes: ['Pendientes por actualizar precios', 'mediaV', false, 6.25],
         requerimiento: ['Requerimiento de tienda', 'mediaV', false, 6.25], cxp: ['Comprobante de Cuentas por pagar', 'mediaV', false, 5.1],
         nomina: ['Nómina', 'mediaV', false, 8.3], horarios: ['Horarios por local', 'mediaV', false, 8.3]
@@ -26184,7 +26209,10 @@ Reglas:
         const horiz = ancho > alto, margen = horiz ? '6mm 6mm 8mm 12mm' : '7mm 6mm 9mm';   // horizontal: más margen a la izquierda (la impresora de la oficina cortaba ese lado)
         const util = ancho - (horiz ? 18 : 12) / 25.4;
         const zoom = Math.round(Math.min(1.25, util / diseno) * 100) / 100;
-        const hoja = `@page{size:${ancho}in ${alto}in;margin:${margen};@bottom-right{content:"Hoja " counter(page) " de " counter(pages);font:7pt Arial,sans-serif;color:#64748b}}`
+        // (03/12) Chrome no reconoce "8.5in 5.5in" como media carta acostada: no la encontraba en la impresora y ponía CARTA. En
+        // horizontal se pide solo "acostado" (Chrome usa el papel de la impresora: media carta) y la carta por su nombre.
+        const tam = { mediaV: '5.5in 8.5in', mediaH: 'landscape', cartaV: 'letter', cartaH: 'letter landscape' }[f] || `${ancho}in ${alto}in`;
+        const hoja = `@page{size:${tam};margin:${margen};@bottom-right{content:"Hoja " counter(page) " de " counter(pages);font:7pt Arial,sans-serif;color:#64748b}}`
             + 'thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}h1,h2,h3{break-after:avoid}'
             + `@media print{body{zoom:${zoom}}td,th{overflow-wrap:anywhere}}`;
         return /@page\s*\{[^}]*\}/.test(html) ? html.replace(/@page\s*\{[^}]*\}/, hoja) : html.replace('</style>', hoja + '</style>');
@@ -29573,6 +29601,15 @@ Reglas:
     (function () {
         const slugEl = document.getElementById('loginEmpSlug');
         if (slugEl) slugEl.textContent = CF_EMPRESA;
+        // (02/12) Plaza Valencia abierta en verticaltech.app (después de la mudanza): el armado de Vertical Tech puso su logo fijo;
+        // aquí vuelven el logo y la pestaña de Plaza Valencia
+        if (!CF_SOLO && /(^|\.)verticaltech\.app$/i.test(location.hostname)) {
+            const logoCab = document.querySelector('.header-title .logo-ccpv');
+            if (logoCab) logoCab.outerHTML = LOGO_SVG.replace('<svg ', '<svg class="logo-ccpv" ');
+            const pvIco = 'data:image/svg+xml,' + encodeURIComponent(LOGO_SVG.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
+            document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = pvIco; l.type = 'image/svg+xml'; l.removeAttribute('sizes'); });   // (ponerIconosCF es solo para clientes)
+            document.title = 'Plaza Software';
+        }
         if (CF_SOLO) {
             // Identidad Vertical Tech para empresas cliente (nunca logo ni marcas de Plaza Valencia)
             const logoCab = document.querySelector('.header-title .logo-ccpv');

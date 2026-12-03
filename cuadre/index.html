@@ -8,6 +8,31 @@
     <link rel="apple-touch-icon" href="iconos/icon-fondo-192.png">
     <link rel="icon" type="image/png" sizes="192x192" href="iconos/icon-fondo-192.png">
     <title>Cuadre de Caja Consolidado</title>
+    <script>
+    // (02/12) LLEGADA DE LA MUDANZA de Plaza Valencia (GitHub -> verticaltech.app): lo guardado en el equipo viejo viene en
+    // #mudanza=... (lo arma sistema/mudanza-puente.html). Solo desde la dirección vieja de Plaza Valencia, una sola vez, y sin
+    // pisar nada que ya exista aquí. Lo pendiente por enviar se pasa a la cola de este equipo y la página se recarga para enviarlo.
+    (function () {
+        try {
+            const m = /[#&]mudanza=([A-Za-z0-9_-]+)/.exec(location.hash); if (!m) return;
+            const limpiar = () => history.replaceState(null, '', location.pathname + location.search);
+            if (!/^https:\/\/wanderp99-wq\.github\.io\//.test(document.referrer || '') || localStorage.getItem('mudanza_recibida')) { limpiar(); return; }
+            let b = m[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '=';
+            const bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+            const p = JSON.parse(new TextDecoder().decode(u));
+            limpiar();
+            if (!p || p.v !== 1 || !p.ls || typeof p.ls !== 'object') return;
+            Object.keys(p.ls).forEach(k => { if (k !== 'mudanza_vt' && localStorage.getItem(k) === null) localStorage.setItem(k, String(p.ls[k])); });
+            const cola = Array.isArray(p.cola) ? p.cola.filter(x => x && x.idem) : [];
+            localStorage.setItem('mudanza_recibida', new Date().toISOString() + ' · ' + Object.keys(p.ls).length + ' datos · ' + cola.length + ' pendiente(s)');
+            if (!cola.length) return;
+            const r = indexedDB.open('pv-cola', 1);
+            r.onupgradeneeded = () => { try { r.result.createObjectStore('pendientes', { keyPath: 'idem' }); } catch (e) {} };
+            r.onsuccess = () => { const db = r.result, tx = db.transaction('pendientes', 'readwrite'), st = tx.objectStore('pendientes');
+                cola.forEach(x => { try { st.put(x); } catch (e) {} }); tx.oncomplete = () => { db.close(); location.reload(); }; };
+        } catch (e) {}
+    })();
+    </script>
     <!-- Tipografía estilo iOS: en iPhone/Mac usa San Francisco (la del sistema); en Windows/Android, Inter (la más parecida) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1540,6 +1565,13 @@
     }
     async function traerListasFicha() {
         // (21/11) Solo servidor Cloudflare (Firebase retirado); sin internet siguen las últimas guardadas en el equipo
+        // (02/12) Plaza Valencia abierta en verticaltech.app (después de la mudanza): el armado puso el logo de Vertical Tech; vuelve el suyo
+        if (CF_EMPRESA === 'plaza-valencia' && /(^|\.)verticaltech\.app$/i.test(location.hostname)) {
+            const pvSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="400 380 1130 1175" aria-hidden="true"><path fill="#FF4000" d="M423 398 H950 C1230 398 1400 560 1450 788 L1115 952 C1110 790 1075 655 870 655 H773 V1193 L423 1365 Z"/><path fill="#44AC00" d="M423 1365 L1508 834 V865 L658 1533 H423 Z"/><path fill="#F7931E" d="M820 1533 L1465 1026 C1460 1140 1448 1225 1420 1295 C1360 1440 1250 1490 1160 1505 C1090 1522 1020 1533 950 1533 Z"/></svg>';
+            const lEl = document.querySelector('.titulo-logo .logo-ccpv');
+            if (lEl && !/FF4000/.test(lEl.outerHTML)) lEl.outerHTML = pvSvg.replace('<svg ', '<svg class="logo-ccpv" ');
+            document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = 'data:image/svg+xml,' + encodeURIComponent(pvSvg); l.type = 'image/svg+xml'; l.removeAttribute('sizes'); });
+        }
         if (CF_EMPRESA !== 'plaza-valencia') {
             const jdSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#131a2e"/><g transform="translate(-17.45 -23.8) scale(0.1)"><polygon points="297,552 370,552 465,738 432,800" fill="#2563eb"/><polygon points="432,592 545,382 583,382 583,440 468,655" fill="#2563eb"/><polygon points="620,447 692,447 503,800 432,800" fill="#64748b"/><rect x="584" y="316" width="64" height="64" rx="7" fill="#64748b"/></g></svg>';   // (29/11) logo Vertical Tech
             const lEl = document.querySelector('.titulo-logo .logo-ccpv');
