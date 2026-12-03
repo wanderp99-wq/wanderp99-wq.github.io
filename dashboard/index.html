@@ -25774,6 +25774,18 @@ Reglas:
     }
     // Formulario del producto: Enter pasa de un campo al siguiente; en el último guarda. Margen y precio se calculan entre sí.
     let almEditarCompraIdx = -1;
+    // (03/12) El siguiente código libre de la serie que más se usa (p. ej. 000240 → 000241). Solo códigos de puros dígitos de 3 a 8
+    // (los de barra, de 12 o 13, no cuentan) y con la misma cantidad de dígitos, con sus ceros. Nunca uno que ya exista.
+    function almSiguienteCodigo() {
+        const lista = ((almDatos && almDatos.productos) || []).map(p => String(p.codigo || '')), usados = new Set(lista.map(c => c.toUpperCase()));
+        const porLargo = {};
+        lista.filter(c => /^\d{3,8}$/.test(c)).forEach(c => { (porLargo[c.length] = porLargo[c.length] || []).push(Number(c)); });
+        const largo = Object.keys(porLargo).sort((a, b) => porLargo[b].length - porLargo[a].length || b - a)[0];
+        if (!largo) return '';
+        let n = Math.max(...porLargo[largo]) + 1, cod = String(n).padStart(Number(largo), '0');
+        while (usados.has(cod) && cod.length <= Number(largo)) cod = String(++n).padStart(Number(largo), '0');
+        return cod.length <= Number(largo) ? cod : '';
+    }
     function almEditarProducto(codigo, codigoNuevo, opts) {
         almEditarCompraIdx = opts && opts.desdeCompra != null ? Number(opts.desdeCompra) : -1;
         const deCompra = !codigo && almEditarCompraIdx >= 0;
@@ -25791,10 +25803,11 @@ Reglas:
             activo: true
         };
         const margen = p.costo > 0 && p.precio > 0 ? almR((p.precio / p.costo - 1) * 100) : '';
+        const sug = codigo ? '' : almSiguienteCodigo();
         almVentana(`<form class="req-dlg per-dlg" data-enter onsubmit="almGuardarProducto(event, '${esc(codigo).replace(/'/g, '&#39;')}')">
             <h3>${codigo ? 'Modificar producto' : 'Nuevo producto'}</h3><div class="req-sub">${codigo ? 'El código no se cambia (su historial queda con ese código).' : 'Enter pasa al siguiente campo; en el último, guarda.'}</div>
             <div class="per-grid">
-                <div><label for="almFCod">Código ${codigo ? '' : almBotonTeclado('almFCod')}</label><input type="text" id="almFCod" autocomplete="off" maxlength="30" required value="${esc(p.codigo)}" ${codigo ? 'disabled' : 'autofocus'} spellcheck="false" inputmode="${almTeclado()}" data-enter-propio oninput="almRevisarCodigo()" onkeydown="almCampoEnter(event, almRevisarCodigo)"><div id="almFCodAviso" class="alm-aviso"></div></div>
+                <div><label for="almFCod">Código ${codigo ? '' : almBotonTeclado('almFCod')}</label><input type="text" id="almFCod" autocomplete="off" maxlength="30" required value="${esc(p.codigo)}" ${codigo ? 'disabled' : 'autofocus'} spellcheck="false" inputmode="${almTeclado()}" ${sug ? `placeholder="${sug}" data-sug="${sug}"` : ''} data-enter-propio oninput="almRevisarCodigo()" onkeydown="if (event.key === 'Enter' && !this.value.trim() && this.dataset.sug) { this.value = this.dataset.sug; almRevisarCodigo(); } almCampoEnter(event, almRevisarCodigo)">${sug && !p.codigo ? `<small class="nota" style="display:block;margin-top:.2rem">Siguiente libre: <b>${sug}</b> · <a href="#" onclick="event.preventDefault(); const i = document.getElementById('almFCod'); i.value = '${sug}'; almRevisarCodigo(); i.focus();">Usarlo</a> (o Enter con el campo vacío)</small>` : ''}<div id="almFCodAviso" class="alm-aviso"></div></div>
                 <div><label for="almFCat">Categoría <small>(código o nombre)</small></label><input type="text" id="almFCat" autocomplete="off" list="almCatLista" maxlength="40" required value="${esc(almCatTexto(p.categoria))}" ${codigo ? 'autofocus' : ''} placeholder="01 a 04" data-enter-propio oninput="almRevisarCategoria(false)" onkeydown="almCampoEnter(event, () => almRevisarCategoria(true))" onblur="almRevisarCategoria(true)"><div id="almFCatAviso" class="alm-aviso"></div></div>
                 <div class="per-ancho"><label for="almFDes">Descripción</label><input type="text" id="almFDes" autocomplete="off" maxlength="80" required value="${esc(p.descripcion || '')}"></div>
                 <div><label for="almFTipo">Se vende</label><select id="almFTipo" required><option value=""${!p.tipo ? ' selected' : ''}>Elegir...</option><option value="Pesado"${p.tipo === 'Pesado' ? ' selected' : ''}>Pesado (pide el peso en kg)</option><option value="Unidad"${p.tipo === 'Unidad' ? ' selected' : ''}>Por unidad</option></select></div>
