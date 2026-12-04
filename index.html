@@ -1,1 +1,61 @@
-<!doctype html><meta charset=utf-8><title>Plaza Valencia</title><ul><li><a href='dashboard/'>Dashboard general</a></li><li><a href='cuadre/'>Cuadre de caja</a></li></ul>
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plaza Valencia · Nueva dirección</title>
+<style>
+    :root { --bg: #f1f5f9; --card: #fff; --txt: #0f172a; --gris: #475569; --azul: #2563eb; --rojo: #b91c1c; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0b1220; --card: #131a2e; --txt: #e2e8f0; --gris: #94a3b8; --azul: #60a5fa; --rojo: #fca5a5; } }
+    html, body { margin: 0; background: var(--bg); color: var(--txt); font-family: -apple-system, 'Segoe UI', Inter, Arial, sans-serif; }
+    .caja { max-width: 440px; margin: 12vh auto 0; padding: 28px 24px; background: var(--card); border-radius: 14px; box-shadow: 0 10px 40px rgba(0, 0, 0, .12); text-align: center; }
+    h1 { font-size: 1.3rem; margin: 0 0 10px; } p { color: var(--gris); line-height: 1.45; margin: 8px 0; }
+    .anillo { width: 34px; height: 34px; margin: 6px auto 14px; border-radius: 50%; border: 3px solid rgba(37, 99, 235, .2); border-top-color: var(--azul); animation: g 1s linear infinite; }
+    @keyframes g { to { transform: rotate(360deg); } }
+    a.boton { display: inline-block; margin-top: 14px; padding: 12px 22px; border-radius: 10px; background: var(--azul); color: #fff; text-decoration: none; font-weight: 700; }
+    .error { color: var(--rojo); }
+</style></head>
+<body>
+<div class="caja">
+    <div class="anillo" id="anillo"></div>
+    <h1>Plaza Valencia tiene nueva dirección</h1>
+    <p id="msg">Pasando este equipo a la dirección nueva, con su local, su caja y sus autorizaciones…</p>
+    <a class="boton" id="ir" href="#" style="display:none">Abrir la dirección nueva</a>
+</div>
+<script>
+// =============================================================================================
+//  (02/12) PUENTE DE LA MUDANZA: Plaza Valencia pasa de GitHub (wanderp99-wq.github.io) a Vertical Tech (verticaltech.app).
+//  Lo guardado en el navegador es de cada dirección: sin esto, cada equipo perdería su local y caja fijos, sus autorizaciones
+//  (ficha y marcaje), lo pendiente por enviar y sus preferencias. Este puente lo lleva en la dirección (#mudanza=..., nunca va
+//  a ningún servidor: lo de después de # solo lo lee el navegador) y la app nueva lo guarda al llegar, una sola vez.
+// =============================================================================================
+(async function () {
+    const NUEVA = 'https://verticaltech.app';
+    const app = /\/dashboard\//.test(location.pathname) ? 'dashboard' : 'cuadre';
+    const q = new URLSearchParams(location.search); q.set('empresa', 'plaza-valencia');
+    const destino = `${NUEVA}/${app}/?${q.toString()}`;
+    const ir = document.getElementById('ir'); ir.href = destino;
+    const mostrar = (txt, error) => { const m = document.getElementById('msg'); m.textContent = txt; m.className = error ? 'error' : ''; document.getElementById('anillo').style.display = 'none'; ir.style.display = 'inline-block'; };
+
+    // 1) Lo guardado en este equipo (localStorage)
+    const ls = {};
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); const v = localStorage.getItem(k); if (v != null && v.length < 400000) ls[k] = v; } } catch (e) {}
+    // 2) Lo pendiente por enviar (la cola sin conexión de la ficha y del panel)
+    const cola = await new Promise(ok => {
+        try {
+            const r = indexedDB.open('pv-cola', 1);
+            r.onupgradeneeded = () => { try { r.result.createObjectStore('pendientes', { keyPath: 'idem' }); } catch (e) {} };
+            r.onsuccess = () => { try { const t = r.result.transaction('pendientes', 'readonly').objectStore('pendientes').getAll(); t.onsuccess = () => ok(t.result || []); t.onerror = () => ok([]); } catch (e) { ok([]); } };
+            r.onerror = () => ok([]);
+        } catch (e) { ok([]); }
+    });
+    // 3) Todo junto en la dirección (JSON → UTF-8 → base64 para URL)
+    const paquete = JSON.stringify({ v: 1, de: location.origin, en: Date.now(), ls, cola });
+    const bytes = new TextEncoder().encode(paquete);
+    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const datos = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    if (datos.length > 1800000) { mostrar('Este equipo tiene demasiados datos guardados para pasarlos solos. Abra la dirección nueva con el botón y avise a soporte.', true); return; }
+    try { localStorage.setItem('mudanza_vt', new Date().toISOString()); } catch (e) {}
+    location.replace(destino + '#mudanza=' + datos);
+    setTimeout(() => mostrar('Si no se abrió sola, toque el botón.'), 4000);
+})();
+</script>
+</body></html>
